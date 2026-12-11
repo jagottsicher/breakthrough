@@ -1,10 +1,10 @@
 # Installing breakthrough
 
 The [README's own Installing section](../README.md#installing) has the
-short version — the copy-paste commands for each package format. This
-page covers the rest: what your terminal needs, exactly which files end
-up where, how to run breakthrough without installing it at all, and how
-to remove it again.
+short version — the copy-paste commands for the apt, rpm and Homebrew
+repositories, and for a direct download. This page covers the rest: what
+your terminal needs, exactly which files end up where, how to run
+breakthrough without installing it at all, and how to remove it again.
 
 ## Contents
 
@@ -21,26 +21,38 @@ to remove it again.
 
 ## Supported platforms
 
-Prebuilt binaries are published for these five targets:
+Prebuilt binaries are published for these targets:
 
-| `GOOS`/`GOARCH` | Typical hardware |
-|---|---|
-| `linux/amd64` | Ordinary PCs and servers (x86_64) |
-| `linux/arm64` | Raspberry Pi 4/5 in 64-bit mode, ARM servers, AWS Graviton, Apple Silicon under Linux |
-| `darwin/amd64` | Intel Macs |
-| `darwin/arm64` | Apple Silicon Macs (M1 and later) |
-| `freebsd/amd64` | FreeBSD on x86_64 |
+| `GOOS`/`GOARCH` | Typical hardware | Formats |
+|---|---|---|
+| `linux/amd64` | Ordinary PCs and servers (x86_64) | repo, `.deb`, `.rpm`, `.tar.gz` |
+| `linux/arm64` | Raspberry Pi 4/5 in 64-bit mode, ARM servers, AWS Graviton, Apple Silicon under Linux | repo, `.deb`, `.rpm`, `.tar.gz` |
+| `linux/armv7` | 32-bit ARM: Raspberry Pi 2/3/4 running a 32-bit OS (`armhf`) | repo, `.deb`, `.rpm`, `.tar.gz` |
+| `linux/armv6` | Original Raspberry Pi, Pi Zero | `.tar.gz` |
+| `darwin/amd64` | Intel Macs | Homebrew, `.tar.gz` |
+| `darwin/arm64` | Apple Silicon Macs (M1 and later) | Homebrew, `.tar.gz` |
+| `freebsd/amd64` | FreeBSD on x86_64 | `.tar.gz` |
+| `freebsd/armv7` | FreeBSD on 32-bit ARM | `.tar.gz` |
+| `openbsd/amd64`, `openbsd/arm64` | OpenBSD | `.tar.gz` |
+| `netbsd/amd64`, `netbsd/arm64` | NetBSD | `.tar.gz` |
 
-Every one of them is a single statically linked binary built with
+"repo" means the signed apt and rpm repositories at
+`pkg.breakthrough.jens-schendel.com`, which is how Linux installs are
+meant to happen — see the README for the three commands. ARMv6 is an
+archive only: Debian packaging has exactly one 32-bit ARM identity,
+`armhf`, so an ARMv6 and an ARMv7 package cannot coexist in one
+repository.
+
+Every one of these is a single statically linked binary built with
 `CGO_ENABLED=0`. There are no shared-library dependencies, no runtime,
 and nothing to install alongside it — the binary that works today keeps
 working across a libc or distribution upgrade.
 
 Anything else Go itself can target builds from source in one command
-(see [Building from source](../README.md#building-from-source)):
-32-bit x86 and ARM, OpenBSD, NetBSD, and so on. These are not published
-as releases only because they are not regularly tested, not because
-anything in breakthrough is specific to the five above.
+(see [Building from source](../README.md#building-from-source)): 32-bit
+x86, for instance. That one isn't published as a release only because it
+isn't regularly tested, not because anything in breakthrough is specific
+to the targets above.
 
 Windows is not supported. breakthrough is built around POSIX filesystem
 semantics (permission bits, owner/group, symlinks) and shells out to
@@ -83,12 +95,39 @@ breaking when something is missing:
 |---|---|
 | `/usr/bin/breakthrough` | the binary |
 | `/usr/bin/brk` | symlink to `breakthrough` — a short alternative invocation |
+| `/usr/share/man/man1/breakthrough.1.gz` | the manual page, plus a `brk.1.gz` symlink to it |
 | `/etc/breakthrough/config` | system-wide settings, fully commented, all values inactive |
 | `/etc/breakthrough/colorschemes/` | empty directory for system-wide color schemes |
 
 `/etc/breakthrough/config` is registered as a conffile (Debian) and
 `%config(noreplace)` (RPM), so an administrator's edits survive package
 upgrades instead of being overwritten by a newer template.
+
+### The package repositories
+
+Adding a repository, as the README describes, also leaves a file or two
+of its own behind — worth knowing for a configuration-management
+rollout, and for a clean uninstall:
+
+| Path | Added by |
+|---|---|
+| `/usr/share/keyrings/breakthrough.gpg` | apt setup (the dearmored signing key) |
+| `/etc/apt/sources.list.d/breakthrough.list` | apt setup |
+| `/etc/yum.repos.d/breakthrough.repo` | dnf setup |
+| `/etc/zypp/repos.d/breakthrough.repo` | zypper setup |
+
+On RPM-based systems the signing key is imported into the rpm database
+itself (`rpm --import`) rather than dropped into a file; `rpm -qa
+'gpg-pubkey*'` lists it.
+
+### Homebrew
+
+The formula installs into Homebrew's own prefix — `brew --prefix`, so
+`/opt/homebrew` on Apple Silicon, `/usr/local` on Intel Macs,
+`~/.linuxbrew` or `/home/linuxbrew/.linuxbrew` on Linuxbrew: the binary
+as `bin/breakthrough` with a `bin/brk` symlink, and the manual page with
+the same `brk.1.gz` symlink. No `/etc/breakthrough` is created; Homebrew
+packages deliberately stay inside their own prefix.
 
 ### `.tar.gz`
 
@@ -101,7 +140,7 @@ screen's own "Edit config file" button creates your personal config on
 first use. There is no `brk` alias either unless you create one yourself
 (`ln -sf breakthrough /usr/local/bin/brk` or the `~/.local/bin`
 equivalent) — see the README's own [tar.gz install
-section](../README.md#any-linux-macos-or-freebsd-targz).
+section](../README.md#any-linux-macos-or-bsd-targz).
 
 ## Files breakthrough creates while running
 
@@ -192,7 +231,13 @@ instruction about where to open.
 
 ## Upgrading
 
-- **`.deb` / `.rpm`**: install the newer package the same way you
+- **From a repository**: nothing specific to breakthrough — it comes
+  along with `sudo apt upgrade`, `sudo dnf upgrade`,
+  `sudo zypper update` or `brew upgrade` like every other package. To
+  pull just this one: `sudo apt install --only-upgrade breakthrough`,
+  `sudo dnf upgrade breakthrough`, `sudo zypper update breakthrough`,
+  `brew upgrade breakthrough`.
+- **Manual `.deb` / `.rpm`**: install the newer package the same way you
   installed the first one. Your `/etc/breakthrough/config` is kept.
 - **`.tar.gz`**: overwrite the binary. Nothing else changes.
 
@@ -211,11 +256,32 @@ breakthrough --version
 ```sh
 sudo apt remove breakthrough        # Debian/Ubuntu — also removes /usr/bin/brk
 sudo dnf remove breakthrough        # Fedora/RHEL — also removes /usr/bin/brk
+sudo zypper remove breakthrough     # openSUSE — also removes /usr/bin/brk
+brew uninstall breakthrough         # Homebrew
 sudo rm /usr/local/bin/breakthrough # tar.gz install
 sudo rm -f /usr/local/bin/brk        # tar.gz install, only if you created the alias
 ```
 
-That leaves your own files alone. To remove those too:
+`apt purge breakthrough` instead of `apt remove` also drops
+`/etc/breakthrough/config`; `remove` deliberately keeps it, since an
+administrator's settings are usually the thing worth surviving a
+reinstall.
+
+If you added a repository and want that gone as well:
+
+```sh
+sudo rm -f /etc/apt/sources.list.d/breakthrough.list \
+           /usr/share/keyrings/breakthrough.gpg      # apt
+sudo rm -f /etc/yum.repos.d/breakthrough.repo        # dnf
+sudo rm -f /etc/zypp/repos.d/breakthrough.repo       # zypper
+```
+
+On RPM-based systems the imported signing key stays in the rpm database
+until you remove it explicitly: find it with `rpm -qa 'gpg-pubkey*'`
+(`rpm -qi` on a candidate shows "breakthrough package signing" as the
+summary) and remove that one package.
+
+All of that leaves your own files alone. To remove those too:
 
 ```sh
 rm -rf ~/.config/breakthrough ~/.local/state/breakthrough ~/.local/share/breakthrough
