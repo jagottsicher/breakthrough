@@ -213,73 +213,176 @@ fields remain supported as compatibility fallbacks for existing schemes.
 
 ## Installing
 
-Every release ships prebuilt binaries for all supported platforms on the
-[Releases page](https://github.com/jagottsicher/breakthrough/releases).
-No runtime dependencies: breakthrough is a single static Go binary built
-with `CGO_ENABLED=0`, so there is nothing to install alongside it and
-nothing to break on a libc upgrade.
+breakthrough has its own signed package repositories, so on most systems
+it installs, upgrades and goes away again like anything else on the
+machine — add the repository once, then `apt upgrade` or `dnf upgrade`
+carries you from release to release. No runtime dependencies either:
+breakthrough is a single static Go binary built with `CGO_ENABLED=0`, so
+there is nothing to install alongside it and nothing to break on a libc
+upgrade.
 
-### Which build do I need?
+### Debian, Ubuntu, Linux Mint, Raspberry Pi OS (apt)
+
+```sh
+curl -fsSL https://pkg.breakthrough.jens-schendel.com/signing-key.asc \
+  | sudo gpg --dearmor -o /usr/share/keyrings/breakthrough.gpg
+echo "deb [signed-by=/usr/share/keyrings/breakthrough.gpg] https://pkg.breakthrough.jens-schendel.com/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/breakthrough.list
+sudo apt update
+sudo apt install breakthrough
+```
+
+Serves `amd64`, `arm64` and `armhf`. From then on: `sudo apt upgrade` to
+update, `sudo apt remove breakthrough` to remove it, or
+`sudo apt purge breakthrough` to drop its configuration files as well.
+
+### Fedora, RHEL, AlmaLinux, Rocky (dnf)
+
+```sh
+sudo rpm --import https://pkg.breakthrough.jens-schendel.com/signing-key.asc
+sudo tee /etc/yum.repos.d/breakthrough.repo <<'EOF'
+[breakthrough]
+name=breakthrough
+baseurl=https://pkg.breakthrough.jens-schendel.com/rpm/stable/$basearch
+enabled=1
+gpgcheck=1
+gpgkey=https://pkg.breakthrough.jens-schendel.com/signing-key.asc
+EOF
+sudo dnf install breakthrough
+```
+
+Serves `x86_64`, `aarch64` and `armhfp`. Then `sudo dnf upgrade
+breakthrough` and `sudo dnf remove breakthrough`. Keep the quotes on
+`<<'EOF'`: `$basearch` is a variable dnf expands for itself, not one your
+shell should expand first.
+
+### openSUSE (zypper)
+
+The same repository, but written to the directory zypper actually reads
+(`/etc/zypp/repos.d/`, not `/etc/yum.repos.d/`):
+
+```sh
+sudo rpm --import https://pkg.breakthrough.jens-schendel.com/signing-key.asc
+sudo tee /etc/zypp/repos.d/breakthrough.repo <<'EOF'
+[breakthrough]
+name=breakthrough
+baseurl=https://pkg.breakthrough.jens-schendel.com/rpm/stable/$basearch
+enabled=1
+pkg_gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://pkg.breakthrough.jens-schendel.com/signing-key.asc
+EOF
+sudo zypper refresh
+sudo zypper install breakthrough
+```
+
+Then `sudo zypper update breakthrough` and
+`sudo zypper remove breakthrough`.
+
+`pkg_gpgcheck=1` is the one that matters: every package is checked
+against the signing key, and zypper refuses to install one that fails.
+`repo_gpgcheck=0` is there because the rpm repository's index
+(`repomd.xml`) carries no detached signature of its own — zypper checks
+that too when asked to, and would otherwise stop at an "unsigned
+repository, continue?" prompt. dnf doesn't check the index by default,
+which is why its block above can simply say `gpgcheck=1`.
+
+### macOS and Linux (Homebrew)
+
+```sh
+brew install jagottsicher/breakthrough/breakthrough
+```
+
+Then `brew upgrade breakthrough` and `brew uninstall breakthrough`. The
+formula lives in the [jagottsicher/homebrew-breakthrough](https://github.com/jagottsicher/homebrew-breakthrough)
+tap and is updated by the release pipeline itself, so a new release is a
+`brew update` away.
+
+### What the packages set up for you
+
+All of them install `brk` as a short alias for `breakthrough` — the same
+binary, invoked under either name — plus the manual page, so
+`man breakthrough` works immediately.
+
+The `.deb` and `.rpm` packages additionally create
+`/etc/breakthrough/config` — fully documented, every setting listed and
+commented out — and `/etc/breakthrough/colorschemes/`, so a system
+administrator has a real starting point for machine-wide defaults (see
+[Color schemes](#color-schemes)). Your own edits to that file survive a
+package upgrade: it's registered as a conffile on Debian and
+`%config(noreplace)` on RPM.
+
+### Direct downloads
+
+Every release also attaches the plain `.deb`, `.rpm` and `.tar.gz` files
+to its [release page](https://github.com/jagottsicher/breakthrough/releases) —
+for machines that shouldn't carry a third-party repository, for offline
+installs, and for the platforms the repositories don't cover.
+
+#### Which build do I need?
 
 | Your system | Architecture | Download |
 |---|---|---|
 | Linux, ordinary PC/server | x86_64 / amd64 | `breakthrough_<version>_linux_amd64.*` |
-| Linux, Raspberry Pi 4/5 (64-bit), ARM servers, AWS Graviton | aarch64 / arm64 | `breakthrough_<version>_linux_arm64.*` |
+| Linux, ARM servers, AWS Graviton, Raspberry Pi 4/5 (64-bit) | aarch64 / arm64 | `breakthrough_<version>_linux_arm64.*` |
+| Linux, 32-bit ARM (Raspberry Pi on a 32-bit OS) | armv7 / armhf | `breakthrough_<version>_linux_armv7.*` |
+| Linux, original Raspberry Pi or Pi Zero | armv6 | `breakthrough_<version>_linux_armv6.tar.gz` |
 | macOS, Intel | x86_64 | `breakthrough_<version>_darwin_amd64.tar.gz` |
 | macOS, Apple Silicon (M1–M4) | arm64 | `breakthrough_<version>_darwin_arm64.tar.gz` |
-| FreeBSD | x86_64 / amd64 | `breakthrough_<version>_freebsd_amd64.tar.gz` |
+| FreeBSD | amd64, armv7 | `breakthrough_<version>_freebsd_*.tar.gz` |
+| OpenBSD | amd64, arm64 | `breakthrough_<version>_openbsd_*.tar.gz` |
+| NetBSD | amd64, arm64 | `breakthrough_<version>_netbsd_*.tar.gz` |
 
 Not sure which one you're on? `uname -sm` answers both questions at
 once — `Linux x86_64` means linux/amd64, `Linux aarch64` means
 linux/arm64, `Darwin arm64` means Apple Silicon.
 
-32-bit builds (i386, armv6/armv7) are deliberately not published. If you
-need one, it cross-compiles from source in one command — see
+ARMv6 gets an archive but no `.deb`/`.rpm`: Debian's packaging has
+exactly one 32-bit ARM identity, `armhf`, so an ARMv6 and an ARMv7
+package would claim to be the same thing. 32-bit x86 (i386) isn't
+published at all; it cross-compiles from source in one command — see
 [Building from source](#building-from-source) below.
 
-### Debian, Ubuntu, Linux Mint, Raspberry Pi OS (`.deb`)
+#### Manual `.deb` install
 
 ```sh
-VERSION=0.18.0                     # or whatever the latest release is
-ARCH=$(dpkg --print-architecture)  # amd64 or arm64
-curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_linux_${ARCH}.deb"
-sudo apt install "./breakthrough_${VERSION}_linux_${ARCH}.deb"
+VERSION=0.106.0                    # or whatever the latest release is
+ARCH=$(dpkg --print-architecture)  # amd64, arm64 or armhf
+case "$ARCH" in armhf) FILE=armv7 ;; *) FILE=$ARCH ;; esac
+curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_linux_${FILE}.deb"
+sudo apt install "./breakthrough_${VERSION}_linux_${FILE}.deb"
 ```
 
 `apt install ./file.deb` rather than `dpkg -i` so any dependency
 resolution is handled for you. Upgrade by installing a newer `.deb` the
 same way; remove with `sudo apt remove breakthrough`.
 
-### Fedora, RHEL, AlmaLinux, Rocky, openSUSE (`.rpm`)
+#### Manual `.rpm` install
 
 ```sh
-VERSION=0.18.0
-ARCH=$(uname -m)                   # x86_64 or aarch64
-case "$ARCH" in x86_64) PKG=amd64 ;; aarch64) PKG=arm64 ;; esac
+VERSION=0.106.0
+case "$(uname -m)" in
+  x86_64) PKG=amd64 ;;
+  aarch64) PKG=arm64 ;;
+  armv7l) PKG=armv7 ;;
+esac
 curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_linux_${PKG}.rpm"
 sudo dnf install "./breakthrough_${VERSION}_linux_${PKG}.rpm"   # or: sudo zypper install ./...
 ```
 
-Both packages also install `brk` as a short alias for `breakthrough` — the
-same binary, invoked under either name.
+### Any Linux, macOS, or BSD (`.tar.gz`)
 
-Both packages also create `/etc/breakthrough/config` — fully documented,
-every setting listed and commented out — and `/etc/breakthrough/colorschemes/`,
-so a system administrator has a real starting point for machine-wide
-defaults (see [Color schemes](#color-schemes)). Your own edits to that
-file survive a package upgrade: it's registered as a conffile on Debian
-and `%config(noreplace)` on RPM.
-
-### Any Linux, macOS, or FreeBSD (`.tar.gz`)
-
-Works on any distribution, with or without root:
+Works on any distribution, with or without root, and it's the route for
+FreeBSD, OpenBSD and NetBSD:
 
 ```sh
-VERSION=0.18.0
-OS=$(uname -s | tr '[:upper:]' '[:lower:]')          # linux, darwin, freebsd
+VERSION=0.106.0
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')   # linux, darwin, freebsd, openbsd, netbsd
 case "$(uname -m)" in
   x86_64|amd64) ARCH=amd64 ;;
   aarch64|arm64) ARCH=arm64 ;;
+  armv7l) ARCH=armv7 ;;
+  armv6l) ARCH=armv6 ;;
 esac
 
 curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_${OS}_${ARCH}.tar.gz"
@@ -289,6 +392,10 @@ sudo install -m 0644 breakthrough.1.gz /usr/local/share/man/man1/
 sudo ln -sf breakthrough /usr/local/bin/brk
 ```
 
+The `uname -m` names above are the Linux and macOS ones. The BSDs report
+ARM differently (`arm` on FreeBSD, `evbarm` on NetBSD) — on those, read
+the architecture out of the table above and set `ARCH` yourself.
+
 Without root, drop it somewhere on your own `PATH` instead:
 
 ```sh
@@ -297,9 +404,9 @@ mkdir -p ~/.local/share/man/man1 && install -m 0644 breakthrough.1.gz ~/.local/s
 ln -sf breakthrough ~/.local/bin/brk
 ```
 
-(The `.deb`/`.rpm` packages install the man page and the `brk` alias
-automatically — no separate step needed there; see `man breakthrough`
-once installed.)
+(Installing from a repository or a package does all of that for you —
+see [What the packages set up for you](#what-the-packages-set-up-for-you)
+above.)
 
 On macOS, Gatekeeper quarantines anything downloaded with a browser. If
 you get "cannot be opened because the developer cannot be verified",

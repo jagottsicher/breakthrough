@@ -83,8 +83,8 @@
     },
     {
       "path": "README.md",
-      "size": 87681,
-      "sha256": "87493aef0b937c7af01ee91f1bd8a589314e466c1508b48ecbbd324b37b95e61"
+      "size": 91752,
+      "sha256": "0675be3b0ba01af5a758d4758f32d96a82d3c23ba5a85e1ca73a20865dba681e"
     },
     {
       "path": "cmd/breakthrough/debug.go",
@@ -143,8 +143,8 @@
     },
     {
       "path": "docs/installation.md",
-      "size": 12485,
-      "sha256": "387cb46e8dfb8945b25e32e6e5b8ae9aa30d892f9c1feddf3434f3105bc8c28a"
+      "size": 15754,
+      "sha256": "58ad6bfcaf8789c9999bfdf44046ae1879e35339e9f00c85bd8ced3355928c0a"
     },
     {
       "path": "docs/notes.md",
@@ -69466,5 +69466,5 @@
       "line": 101
     }
   ],
-  "merkle_root": "3e64c75a8429be89603e435f21464e9dbcb19fe85f2f83f3212411640b60596a"
+  "merkle_root": "0c0b0f581c93eeabfa376a5301908b956a11a7aaa448f95b04ac4505cd46f69b"
 }
