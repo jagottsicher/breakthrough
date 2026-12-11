@@ -33,7 +33,7 @@ jobs:
 
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.13.0
+          version: v2.16.0
 
       # Explicit timeout, not Go's own 600s default: a hang here used to
       # surface as a 600s goroutine-dump panic indistinguishable from a
