@@ -303,11 +303,19 @@ func TestPasteOneGatesAlreadyDispatchedItemsOnPause(t *testing.T) {
 
 	origCopy := fsCopy
 	calls := make(chan string, 2)
+	// copied is calls' own counterpart at the far end of the real copy:
+	// calls fires when an item *enters* fsCopy, which is what the pause
+	// assertions below need, but it says nothing about when that item's
+	// own write into destDir is actually over. See the wait at the end of
+	// this test for why that matters.
+	copied := make(chan struct{}, len(items))
 	release := make(chan struct{})
 	fsCopy = func(src, dst string, opts fsops.CopyOptions) error {
 		calls <- src
 		<-release
-		return origCopy(src, dst, opts)
+		err := origCopy(src, dst, opts)
+		copied <- struct{}{}
+		return err
 	}
 	t.Cleanup(func() { fsCopy = origCopy })
 
@@ -349,6 +357,24 @@ func TestPasteOneGatesAlreadyDispatchedItemsOnPause(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the second item never started after resume")
+	}
+
+	// Both items' own goroutines are still inside the real copy at this
+	// point — the second one has only just entered it — writing into
+	// destDir, which is a t.TempDir(). Returning here lets that cleanup
+	// race the writes: RemoveAll walks the directory, a copy creates one
+	// more file behind it, and the test fails on
+	// "TempDir RemoveAll cleanup: unlinkat …: directory not empty" with
+	// every assertion above having passed. Rare enough to pass ten local
+	// runs in a row and still break a release build (2026-12-11, the
+	// Linux job of v0.106.1's own release PR). Waiting on the copies
+	// themselves is the fix; nothing about what this test pins changes.
+	for range items {
+		select {
+		case <-copied:
+		case <-time.After(5 * time.Second):
+			t.Fatal("an item's own copy never finished")
+		}
 	}
 }
 
