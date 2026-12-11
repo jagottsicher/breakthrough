@@ -178,13 +178,13 @@
     },
     {
       "path": "go.mod",
-      "size": 1360,
-      "sha256": "c6a013005c946e0629e7452657b0b924123ae312bad512d1fb7274696bc07a7c"
+      "size": 1666,
+      "sha256": "0b722f439bb20c1d2b044c194095b7cfecc5d8a200305a6c220e5348b804e27d"
     },
     {
       "path": "go.sum",
       "size": 9305,
-      "sha256": "dd0b6b247bda0a977e8d79e64589ed775ad546542f34c8d4785ff0f9012b1635"
+      "sha256": "096608698824e0887581a9b84c36d14249e412a624f4ec5d5cc4029a947aacc8"
     },
     {
       "path": "internal/activitylog/category.go",
@@ -69466,5 +69466,5 @@
       "line": 101
     }
   ],
-  "merkle_root": "0c0b0f581c93eeabfa376a5301908b956a11a7aaa448f95b04ac4505cd46f69b"
+  "merkle_root": "5c6cc6f16a07ded19afc7c84744f892ca891b621b5184c72728efdc3a01af45e"
 }
