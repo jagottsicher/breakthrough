@@ -3,6 +3,7 @@ package acceptance
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,13 +14,17 @@ import (
 // its answer on the screen, and that Escape leads back to the file list.
 func TestEveryDocumentedKeyAnswers(t *testing.T) {
 	files := map[string]string{"a.txt": "one\ntwo\n", "b.txt": "three", "dir/": ""}
+	owner := fmt.Sprintf("(%d)", os.Getuid()) // in the list of users
+	if runtime.GOOS == "darwin" {             // which macOS doesn't offer: a prompt instead
+		owner = "chown (owner):"
+	}
 	for _, tc := range []struct{ keys, answer string }{
 		{"i", "Properties"}, {"I", "Details"}, {"r", "a.txt"}, {"/", "Size filter"}, {"f", "Find Needle"},
 		{"t", "New tab"}, {"+", "Select +"}, {"-", "Select -"}, {"B", "Batch Rename"}, {"S", "Sed Replace"},
 		{"q", "Quit breakthrough"}, {"?", "Keyboard"}, {":", "Bash Prompt Editor"}, {"R", "Rsync"},
 		{"C", "mark exactly two items"}, {"D", "Permanently delete"}, {"W", "Open with"}, {"T", "Terminals"},
 		{"m m", "More actions"}, {"m f", "New file:"}, {"m d", "New directory:"}, {"m w", "Open with"},
-		{"p m", "Permissions"}, {"p o", fmt.Sprintf("(%d)", os.Getuid())}, {"z l", "no label"}, {"o o", "Color scheme"},
+		{"p m", "Permissions"}, {"p o", owner}, {"z l", "no label"}, {"o o", "Color scheme"},
 		{"j c", "Compress"}, {"j m", "Mounts"}, {"j l", "No activity logged yet"}, {"j t", "Undertow"},
 		{"j g", "is not inside a git"}, {"g m", "No messages yet"}, {"j k", "SSH Keys"}, {"@", "New"},
 		{"m m m", "Strategy"},

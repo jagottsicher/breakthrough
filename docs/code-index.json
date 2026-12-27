@@ -153,8 +153,8 @@
     },
     {
       "path": "docs/user-guide.md",
-      "size": 213220,
-      "sha256": "bd8e0f3bc53c58092be3d3bb3c07d263eb403a18b160aed64fc7ec8609f8ed51"
+      "size": 213409,
+      "sha256": "ecea4d52286c5636181a0d16f9bb27991f89a14392249af8431bdf997f1e654d"
     },
     {
       "path": "docs/whitepaper.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "internal/acceptance/browse_test.go",
-      "size": 12904,
-      "sha256": "b991766347d16d913b3af25d2c8a464137d44a4f19139d1a485f449a1ec6543c"
+      "size": 13075,
+      "sha256": "2ae4ba3e4601c25bbdb2913c3d20851b4a13c4fd21e192c53068618823896ad3"
     },
     {
       "path": "internal/acceptance/fileops_test.go",
@@ -198,8 +198,8 @@
     },
     {
       "path": "internal/acceptance/harness_test.go",
-      "size": 21834,
-      "sha256": "30eb0cb44d673e69ef599c8523d42436cb46a916c5e4292c7874f86f868883dd"
+      "size": 22662,
+      "sha256": "2f528704061e788c77a10f09cd3c64f55c14cc4c9f95d1105db2c03971b7746d"
     },
     {
       "path": "internal/acceptance/names_test.go",
@@ -213,8 +213,8 @@
     },
     {
       "path": "internal/acceptance/tools_test.go",
-      "size": 17369,
-      "sha256": "a39dc40bd77034af8af21dae6520e0aaca1602234a9b8daa7e8277933f984aa5"
+      "size": 17572,
+      "sha256": "5802d55edf32e9a5c8141c0c803ab56c0148ca5b72a9f3af0a6aafb4966b163a"
     },
     {
       "path": "internal/activitylog/category.go",
@@ -1108,13 +1108,13 @@
     },
     {
       "path": "internal/fsops/rename.go",
-      "size": 1114,
-      "sha256": "3f538bc840cb3ed82826f47e7d01431dbc3bbe259afcfe99d0770bae7c052387"
+      "size": 2013,
+      "sha256": "a6075c0fa54a704a403807b91b9869567ef652059623cb524958bfcdf346046b"
     },
     {
       "path": "internal/fsops/rename_test.go",
-      "size": 1839,
-      "sha256": "3ba5d0379a43c71cfeb0cc0a62fd8ed35d4de1878e249301147993ca6d672133"
+      "size": 2997,
+      "sha256": "c185a2c94c1653005b67040707d2991f2931d3d8e7149aa6fa1cc721509ab7ea"
     },
     {
       "path": "internal/fsops/stat.go",
@@ -3108,8 +3108,8 @@
     },
     {
       "path": "internal/ui/rsync_test.go",
-      "size": 46412,
-      "sha256": "1af933a0b4a22e9abadde2264abf6ee8dd0111406a7337f213cec6174bd6b9d0"
+      "size": 46503,
+      "sha256": "ba4d7552f384a748738ba61462cec1e3c1cbe030446e819e6c15694c84fa448a"
     },
     {
       "path": "internal/ui/rsyncjob.go",
@@ -3488,8 +3488,8 @@
     },
     {
       "path": "internal/viewer/image_test.go",
-      "size": 12037,
-      "sha256": "dbf77df3e2f7762b6e291de4340964f557f52c247b2c5103d9982305d5e0894c"
+      "size": 12202,
+      "sha256": "18865c0329876a93671fd6f528eae515610e10aebaf3bb0d17f553ae18c2bb46"
     },
     {
       "path": "internal/viewer/kind.go",
@@ -4193,6 +4193,7 @@
         "os/exec",
         "os/user",
         "path/filepath",
+        "slices",
         "sort",
         "strconv",
         "strings",
@@ -5527,84 +5528,84 @@
       "file": "internal/acceptance/browse_test.go",
       "name": "TestEveryDocumentedKeyAnswers",
       "kind": "function",
-      "line": 14
+      "line": 15
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestGoingPlaces",
       "kind": "function",
-      "line": 46
+      "line": 51
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestTheListTellsTheTruth",
       "kind": "function",
-      "line": 75
+      "line": 80
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestSorting",
       "kind": "function",
-      "line": 89
+      "line": 94
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestFilter",
       "kind": "function",
-      "line": 113
+      "line": 118
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestSelecting",
       "kind": "function",
-      "line": 173
+      "line": 178
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestTabsAreIndependent",
       "kind": "function",
-      "line": 214
+      "line": 219
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestTabsComeBackIfWanted",
       "kind": "function",
-      "line": 236
+      "line": 241
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestSplitCopies",
       "kind": "function",
-      "line": 263
+      "line": 268
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestLook",
       "kind": "function",
-      "line": 285
+      "line": 290
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestDialogsFit",
       "kind": "function",
-      "line": 330
+      "line": 335
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/browse_test.go",
       "name": "TestTinyAndResizedTerminals",
       "kind": "function",
-      "line": 362
+      "line": 367
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -5959,15 +5960,21 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/harness_test.go",
-      "name": "see",
-      "kind": "method",
-      "receiver": "*app",
-      "line": 448
+      "name": "lineBreak",
+      "kind": "var",
+      "line": 447
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/harness_test.go",
-      "name": "notSee",
+      "name": "shows",
+      "kind": "function",
+      "line": 451
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "see",
       "kind": "method",
       "receiver": "*app",
       "line": 456
@@ -5975,9 +5982,17 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/harness_test.go",
+      "name": "notSee",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 464
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
       "name": "keys",
       "kind": "var",
-      "line": 463
+      "line": 471
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -5985,7 +6000,7 @@
       "name": "press",
       "kind": "method",
       "receiver": "*app",
-      "line": 474
+      "line": 482
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -5993,7 +6008,7 @@
       "name": "write",
       "kind": "method",
       "receiver": "*app",
-      "line": 495
+      "line": 503
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6001,7 +6016,7 @@
       "name": "send",
       "kind": "method",
       "receiver": "*app",
-      "line": 501
+      "line": 509
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6009,7 +6024,7 @@
       "name": "settle",
       "kind": "method",
       "receiver": "*app",
-      "line": 512
+      "line": 520
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6017,14 +6032,14 @@
       "name": "replace",
       "kind": "method",
       "receiver": "*app",
-      "line": 522
+      "line": 530
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/harness_test.go",
       "name": "cursorColor",
       "kind": "const",
-      "line": 530
+      "line": 538
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6032,14 +6047,14 @@
       "name": "pane",
       "kind": "method",
       "receiver": "*app",
-      "line": 534
+      "line": 542
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/harness_test.go",
       "name": "entryRow",
       "kind": "var",
-      "line": 565
+      "line": 573
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6047,7 +6062,7 @@
       "name": "entries",
       "kind": "method",
       "receiver": "*app",
-      "line": 568
+      "line": 576
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6055,7 +6070,7 @@
       "name": "lists",
       "kind": "method",
       "receiver": "*app",
-      "line": 584
+      "line": 592
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6063,7 +6078,7 @@
       "name": "on",
       "kind": "method",
       "receiver": "*app",
-      "line": 598
+      "line": 606
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6071,7 +6086,7 @@
       "name": "enter",
       "kind": "method",
       "receiver": "*app",
-      "line": 623
+      "line": 631
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6079,7 +6094,7 @@
       "name": "mark",
       "kind": "method",
       "receiver": "*app",
-      "line": 634
+      "line": 642
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6087,7 +6102,7 @@
       "name": "dismiss",
       "kind": "method",
       "receiver": "*app",
-      "line": 644
+      "line": 652
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6095,7 +6110,7 @@
       "name": "row",
       "kind": "method",
       "receiver": "*app",
-      "line": 653
+      "line": 661
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6103,7 +6118,7 @@
       "name": "choose",
       "kind": "method",
       "receiver": "*app",
-      "line": 658
+      "line": 666
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6111,7 +6126,7 @@
       "name": "click",
       "kind": "method",
       "receiver": "*app",
-      "line": 671
+      "line": 679
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6119,7 +6134,7 @@
       "name": "clickButton",
       "kind": "method",
       "receiver": "*app",
-      "line": 683
+      "line": 691
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6127,7 +6142,7 @@
       "name": "clickAt",
       "kind": "method",
       "receiver": "*app",
-      "line": 697
+      "line": 705
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6135,7 +6150,7 @@
       "name": "quit",
       "kind": "method",
       "receiver": "*app",
-      "line": 707
+      "line": 715
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6143,7 +6158,7 @@
       "name": "wantUnchanged",
       "kind": "method",
       "receiver": "*app",
-      "line": 716
+      "line": 740
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6151,7 +6166,7 @@
       "name": "wantExactly",
       "kind": "method",
       "receiver": "*app",
-      "line": 726
+      "line": 750
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6159,7 +6174,7 @@
       "name": "wantExit",
       "kind": "method",
       "receiver": "*app",
-      "line": 732
+      "line": 756
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6167,7 +6182,7 @@
       "name": "lineWith",
       "kind": "method",
       "receiver": "*app",
-      "line": 752
+      "line": 776
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6331,56 +6346,56 @@
       "file": "internal/acceptance/tools_test.go",
       "name": "TestCompressRefusesAnExistingName",
       "kind": "function",
-      "line": 238
+      "line": 241
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestExtract",
       "kind": "function",
-      "line": 250
+      "line": 253
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestBrowsingAnArchive",
       "kind": "function",
-      "line": 306
+      "line": 309
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestCompareFiles",
       "kind": "function",
-      "line": 336
+      "line": 339
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestCompareDirectories",
       "kind": "function",
-      "line": 361
+      "line": 364
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestPermissions",
       "kind": "function",
-      "line": 394
+      "line": 397
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestCommandLine",
       "kind": "function",
-      "line": 420
+      "line": 423
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestMultiply",
       "kind": "function",
-      "line": 472
+      "line": 475
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
@@ -6388,28 +6403,28 @@
       "name": "repository",
       "kind": "method",
       "receiver": "*world",
-      "line": 482
+      "line": 485
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestGitStageAndCommit",
       "kind": "function",
-      "line": 490
+      "line": 493
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestSettings",
       "kind": "function",
-      "line": 521
+      "line": 524
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
       "file": "internal/acceptance/tools_test.go",
       "name": "TestABrokenConfigNeverStopsTheStart",
       "kind": "function",
-      "line": 550
+      "line": 553
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/activitylog",
@@ -17715,7 +17730,14 @@
       "file": "internal/fsops/rename.go",
       "name": "Rename",
       "kind": "function",
-      "line": 18
+      "line": 19
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/fsops",
+      "file": "internal/fsops/rename.go",
+      "name": "onlyCaseChanges",
+      "kind": "function",
+      "line": 46
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/fsops",
@@ -17744,6 +17766,20 @@
       "name": "TestRenameDestinationExists",
       "kind": "function",
       "line": 57
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/fsops",
+      "file": "internal/fsops/rename_test.go",
+      "name": "TestRenameOnlyChangingCase",
+      "kind": "function",
+      "line": 78
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/fsops",
+      "file": "internal/fsops/rename_test.go",
+      "name": "TestRenameOntoAHardLinkDifferingInCase",
+      "kind": "function",
+      "line": 98
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/fsops",
@@ -42283,14 +42319,14 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/dirpicker.go",
-      "name": "dirPickerHeight",
+      "name": "dirPickerWidth",
       "kind": "const",
       "line": 17
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/dirpicker.go",
-      "name": "dirPickerWidth",
+      "name": "dirPickerHeight",
       "kind": "const",
       "line": 17
     },
@@ -63317,336 +63353,336 @@
       "file": "internal/ui/rsync_test.go",
       "name": "TestOpenRsyncOpensTheDialogWithFormItems",
       "kind": "function",
-      "line": 74
+      "line": 75
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceUsesTheSingleSelectedEntry",
       "kind": "function",
-      "line": 93
+      "line": 94
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceFallsBackToThePanelPath",
       "kind": "function",
-      "line": 106
+      "line": 107
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceUsesTheCursorRowWithNothingSelected",
       "kind": "function",
-      "line": 120
+      "line": 121
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceMarksACursorFileAsIsFile",
       "kind": "function",
-      "line": 135
+      "line": 136
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceDoesNotMarkTheDirectoryFallbackAsIsFile",
       "kind": "function",
-      "line": 149
+      "line": 150
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncDestinationUsesTheSplitPartner",
       "kind": "function",
-      "line": 163
+      "line": 164
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncDestinationIsBlankWithoutASplitPartner",
       "kind": "function",
-      "line": 188
+      "line": 189
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncSourceUsesUserHostSyntaxWhenThePanelIsRemote",
       "kind": "function",
-      "line": 200
+      "line": 201
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestDefaultRsyncDestinationUsesUserHostSyntaxWhenTheSplitPartnerIsRemote",
       "kind": "function",
-      "line": 222
+      "line": 223
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestCurrentRsyncJobPropagatesThePortFromAnUntouchedRemoteDefault",
       "kind": "function",
-      "line": 250
+      "line": 251
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestCurrentRsyncJobTreatsAnEditedRemoteDefaultAsPlainTextWithNoPort",
       "kind": "function",
-      "line": 275
+      "line": 276
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundRefusesAPasswordOnlySourceConnection",
       "kind": "function",
-      "line": 301
+      "line": 302
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundRefusesAPasswordOnlyDestinationConnection",
       "kind": "function",
-      "line": 330
+      "line": 331
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundAllowsAKeyOrAgentConnection",
       "kind": "function",
-      "line": 359
+      "line": 360
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundAllowsAHandTypedRemoteEndpointWithNoKnownConnection",
       "kind": "function",
-      "line": 390
+      "line": 391
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundHandlesARealRemoteToRemoteJob",
       "kind": "function",
-      "line": 420
+      "line": 421
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncBackgroundRefusesEitherSideOfARemoteToRemoteJob",
       "kind": "function",
-      "line": 466
+      "line": 467
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncAllowsPasswordAuthInTheForeground",
       "kind": "function",
-      "line": 514
+      "line": 515
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRsyncRelayHintOnlyAppearsWhenBothEndpointsAreRemote",
       "kind": "function",
-      "line": 534
+      "line": 535
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRsyncRelayHintAlsoCatchesHandTypedRemoteSyntax",
       "kind": "function",
-      "line": 565
+      "line": 566
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRenderRsyncPreviewShowsTheRelayHintForRemoteToRemote",
       "kind": "function",
-      "line": 578
+      "line": 579
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRenderRsyncPreviewHintIsBlankForLocalToRemote",
       "kind": "function",
-      "line": 592
+      "line": 593
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestSplitRsyncExcludesTrimsAndDropsEmptyEntries",
       "kind": "function",
-      "line": 605
+      "line": 606
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestSplitRsyncExcludesOnBlankTextReturnsNothing",
       "kind": "function",
-      "line": 613
+      "line": 614
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestCurrentRsyncJobReflectsEveryFieldAndFlag",
       "kind": "function",
-      "line": 623
+      "line": 624
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRenderRsyncPreviewShowsTheRealCommand",
       "kind": "function",
-      "line": 659
+      "line": 660
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRenderRsyncPreviewHighlightsDeleteWithAWarningTag",
       "kind": "function",
-      "line": 677
+      "line": 678
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncRefusesAnEmptySourceOrDestination",
       "kind": "function",
-      "line": 696
+      "line": 697
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncLogsAnAction",
       "kind": "function",
-      "line": 720
+      "line": 721
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagFlipsStateAndRelabelsTheRow",
       "kind": "function",
-      "line": 735
+      "line": 736
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsAppendsTrailingSlashToSourceField",
       "kind": "function",
-      "line": 764
+      "line": 765
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsRemovesTrailingSlashWhenTurnedOff",
       "kind": "function",
-      "line": 779
+      "line": 780
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsNeverDoublesAnExistingTrailingSlash",
       "kind": "function",
-      "line": 796
+      "line": 797
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsIsANoOpOnAnEmptyField",
       "kind": "function",
-      "line": 813
+      "line": 814
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsKeepsThePortForARemoteSource",
       "kind": "function",
-      "line": 830
+      "line": 831
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsSubstitutesTheParentDirectoryForAFileSource",
       "kind": "function",
-      "line": 858
+      "line": 859
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsRestoresTheOriginalFileWhenTurnedOffAgain",
       "kind": "function",
-      "line": 880
+      "line": 881
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsFileSubstitutionSkipsAnEditedField",
       "kind": "function",
-      "line": 900
+      "line": 901
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestToggleRsyncFlagCopyContentsFileSubstitutionKeepsThePortForARemoteFileSource",
       "kind": "function",
-      "line": 919
+      "line": 920
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRsyncTabPickerLabelNumbersAndShowsTheEndpointText",
       "kind": "function",
-      "line": 952
+      "line": 953
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestOpenRsyncTabPickerListsEveryOpenTab",
       "kind": "function",
-      "line": 964
+      "line": 965
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestOpenRsyncTabPickerPickingATabFillsTheFieldAndItsOwnDefault",
       "kind": "function",
-      "line": 985
+      "line": 986
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestOpenRsyncTabPickerPickingARemoteTabTracksItsConnection",
       "kind": "function",
-      "line": 1018
+      "line": 1019
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestResetRsyncFormSeedsFlagsFromSettings",
       "kind": "function",
-      "line": 1046
+      "line": 1047
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncWritesBackTheChosenFlagsAsTheNewDefault",
       "kind": "function",
-      "line": 1075
+      "line": 1076
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestRunRsyncNeverPersistsOnAMissingDestination",
       "kind": "function",
-      "line": 1108
+      "line": 1109
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsync_test.go",
       "name": "TestBacktabFromSourceAfterAFullTabRoundTripWrapsToExtraFlags",
       "kind": "function",
-      "line": 1131
+      "line": 1132
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -73564,14 +73600,14 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/viewer.go",
-      "name": "viewerMinHeight",
+      "name": "viewerMinWidth",
       "kind": "const",
       "line": 25
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/viewer.go",
-      "name": "viewerMinWidth",
+      "name": "viewerMinHeight",
       "kind": "const",
       "line": 25
     },
@@ -74385,14 +74421,14 @@
       "file": "internal/viewer/image_test.go",
       "name": "TestLoadStillDecodesAnOrdinaryPhoto",
       "kind": "function",
-      "line": 322
+      "line": 326
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/viewer",
       "file": "internal/viewer/image_test.go",
       "name": "TestImageTooLargeIgnoresUnreadableHeaders",
       "kind": "function",
-      "line": 335
+      "line": 339
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/viewer",
@@ -74857,5 +74893,5 @@
       "line": 120
     }
   ],
-  "merkle_root": "1e908b1ffc84991181eb807cd1f7c547e4f02c33ffce4c8846120ff699bb29b1"
+  "merkle_root": "8684f9540dcc8262cc15efe364b83a91cb494b8452bf21bc2e5c10bbd1b4fc35"
 }

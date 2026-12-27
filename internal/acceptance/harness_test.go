@@ -444,11 +444,19 @@ func (a *app) waitFor(what string, ok func(screen string) bool) {
 	}
 }
 
+var lineBreak = regexp.MustCompile(`\s*\n\s*`)
+
+// shows also finds text a dialog wrapped onto its next line, which depends
+// on how long the paths in it are.
+func shows(screen, text string) bool {
+	return strings.Contains(screen, text) || strings.Contains(lineBreak.ReplaceAllString(screen, " "), text)
+}
+
 // see waits until every one of texts is on the screen.
 func (a *app) see(texts ...string) {
 	a.t.Helper()
 	for _, text := range texts {
-		a.waitFor(fmt.Sprintf("%q on the screen", text), func(s string) bool { return strings.Contains(s, text) })
+		a.waitFor(fmt.Sprintf("%q on the screen", text), func(s string) bool { return shows(s, text) })
 	}
 }
 
@@ -456,7 +464,7 @@ func (a *app) see(texts ...string) {
 func (a *app) notSee(texts ...string) {
 	a.t.Helper()
 	for _, text := range texts {
-		a.waitFor(fmt.Sprintf("%q to disappear", text), func(s string) bool { return !strings.Contains(s, text) })
+		a.waitFor(fmt.Sprintf("%q to disappear", text), func(s string) bool { return !shows(s, text) })
 	}
 }
 
@@ -706,7 +714,23 @@ func (a *app) clickAt(x, y int) {
 // quit leaves the way a user does and expects a clean end.
 func (a *app) quit() {
 	a.t.Helper()
-	a.press("q")
+	const running = "still running. Cancel it and quit"
+	for deadline := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+		a.press("q")
+		a.waitFor("the question about quitting", func(s string) bool {
+			return shows(s, running) || a.row("Quit breakthrough") >= 0
+		})
+		if !shows(a.screen(), running) {
+			break
+		}
+		// The files can be complete a moment before the job that wrote
+		// them is. One that never ends is a failure.
+		if time.Now().After(deadline) {
+			a.t.Fatal("a job doesn't end")
+		}
+		a.press("Esc")
+		a.notSee(running)
+	}
 	a.choose("Quit breakthrough", "Quit breakthrough")
 	a.wantExit(0)
 }

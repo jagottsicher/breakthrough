@@ -176,7 +176,7 @@ func TestFind(t *testing.T) {
 		w.run("tar", "czf", "evil.tar.gz", "in")
 		w.must(os.RemoveAll(w.path("in")))
 		before := w.tree()
-		a := w.open()
+		a := w.openSized(160, 30) // wide enough for the path on macOS
 		a.press("f")
 		a.click("(type a pattern)")
 		a.write("needle")
@@ -224,10 +224,13 @@ func TestArchiveFormats(t *testing.T) {
 			a.lists("data" + tc.ext)
 			a.on("data" + tc.ext)
 			a.press("j", "e")
+			if tc.ext == ".tar.zst" { // the one format whose content isn't known beforehand
+				a.choose("Yes, extract", "Yes, extract")
+			}
 			a.lists("data/", "data"+tc.ext)
 			w.must(os.Remove(w.path("data" + tc.ext)))
 			want := files
-			if tc.ext == ".zip" { // zip stores what a link points to
+			if tc.ext == ".zip" || tc.ext == ".7z" { // these store what a link points to
 				want = with(files, map[string]string{"data/link": "one"})
 			}
 			a.wantExactly(want)
