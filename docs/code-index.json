@@ -153,8 +153,8 @@
     },
     {
       "path": "docs/user-guide.md",
-      "size": 213105,
-      "sha256": "5845e9c646c58680f986826aca8aea8310687eaa6f23069c833ac1a54ae31a95"
+      "size": 213220,
+      "sha256": "bd8e0f3bc53c58092be3d3bb3c07d263eb403a18b160aed64fc7ec8609f8ed51"
     },
     {
       "path": "docs/whitepaper.md",
@@ -185,6 +185,36 @@
       "path": "go.sum",
       "size": 9305,
       "sha256": "096608698824e0887581a9b84c36d14249e412a624f4ec5d5cc4029a947aacc8"
+    },
+    {
+      "path": "internal/acceptance/browse_test.go",
+      "size": 12904,
+      "sha256": "b991766347d16d913b3af25d2c8a464137d44a4f19139d1a485f449a1ec6543c"
+    },
+    {
+      "path": "internal/acceptance/fileops_test.go",
+      "size": 19538,
+      "sha256": "8db2b1d72cf08aec4418788d588d93bfe695d4358af82cab652eaa49a677c450"
+    },
+    {
+      "path": "internal/acceptance/harness_test.go",
+      "size": 21834,
+      "sha256": "30eb0cb44d673e69ef599c8523d42436cb46a916c5e4292c7874f86f868883dd"
+    },
+    {
+      "path": "internal/acceptance/names_test.go",
+      "size": 5870,
+      "sha256": "6da824ff3860a88e4b6c98ddeb7b7baf96f1e1cd189d6dca445c208e89435837"
+    },
+    {
+      "path": "internal/acceptance/program_test.go",
+      "size": 5123,
+      "sha256": "dff67fc8d46728dd94413084dbe24f6c09f4680ac9fb581fd37f3a1e95eddf04"
+    },
+    {
+      "path": "internal/acceptance/tools_test.go",
+      "size": 17369,
+      "sha256": "a39dc40bd77034af8af21dae6520e0aaca1602234a9b8daa7e8277933f984aa5"
     },
     {
       "path": "internal/activitylog/category.go",
@@ -2103,8 +2133,8 @@
     },
     {
       "path": "internal/ui/bashconsole.go",
-      "size": 33204,
-      "sha256": "c2a70a57c702832cb1e3cc1849b60022da87f137b7dbfd8e81fad7f8983a7223"
+      "size": 33223,
+      "sha256": "2f3da864917daee98d0485c29bd6ee081e4ac57a5e7af03d37d48c2a533c3806"
     },
     {
       "path": "internal/ui/bashconsole_test.go",
@@ -2968,8 +2998,8 @@
     },
     {
       "path": "internal/ui/pasteconflict.go",
-      "size": 78899,
-      "sha256": "138710bd9ea18996aa70e41ee221522388fb8d7b1d5c6e6cc67df49c713ce057"
+      "size": 79135,
+      "sha256": "e0d019986c04211fa73dcef9c0993741451f6aa113d6579575cb3a47435511f4"
     },
     {
       "path": "internal/ui/pasteconflict_test.go",
@@ -3123,8 +3153,8 @@
     },
     {
       "path": "internal/ui/sedreplace.go",
-      "size": 30978,
-      "sha256": "672d351f95c8a5b2b4655f968020b3415b90c9f9a4a010560871a0dc20d0a361"
+      "size": 31178,
+      "sha256": "badd79f7490c7dffd1894ed22c2728c78174bdb36cf7186cb3e4c9953775c22b"
     },
     {
       "path": "internal/ui/sedreplace_test.go",
@@ -3213,8 +3243,8 @@
     },
     {
       "path": "internal/ui/suspend.go",
-      "size": 2214,
-      "sha256": "480add0d523d2d10ff441197765a388cb4741c0c13d3d6195bb99281d7376e5b"
+      "size": 3199,
+      "sha256": "6f96700072a4a158e96920b8ec3a4d824fc47e57e69302a52a06dee4833641f4"
     },
     {
       "path": "internal/ui/syntax.go",
@@ -3584,6 +3614,41 @@
         "os/exec",
         "strings",
         "testing"
+      ]
+    },
+    {
+      "import_path": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "directory": "internal/acceptance",
+      "name": "acceptance",
+      "files": [
+        "internal/acceptance/browse_test.go",
+        "internal/acceptance/fileops_test.go",
+        "internal/acceptance/harness_test.go",
+        "internal/acceptance/names_test.go",
+        "internal/acceptance/program_test.go",
+        "internal/acceptance/tools_test.go"
+      ],
+      "imports": [
+        "bufio",
+        "crypto/sha256",
+        "errors",
+        "fmt",
+        "github.com/creack/pty",
+        "github.com/hinshun/vt10x",
+        "io/fs",
+        "maps",
+        "os",
+        "os/exec",
+        "path/filepath",
+        "regexp",
+        "runtime",
+        "slices",
+        "strings",
+        "sync/atomic",
+        "syscall",
+        "testing",
+        "time",
+        "unicode/utf8"
       ]
     },
     {
@@ -5127,6 +5192,7 @@
         "github.com/jagottsicher/breakthrough/internal/viewer",
         "github.com/rivo/tview",
         "github.com/ulikunitz/xz",
+        "golang.org/x/sys/unix",
         "golang.org/x/term",
         "image",
         "image/color",
@@ -5140,6 +5206,7 @@
         "net/http/httptest",
         "os",
         "os/exec",
+        "os/signal",
         "os/user",
         "path",
         "path/filepath",
@@ -5454,6 +5521,895 @@
       "name": "FS",
       "kind": "var",
       "line": 27
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestEveryDocumentedKeyAnswers",
+      "kind": "function",
+      "line": 14
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestGoingPlaces",
+      "kind": "function",
+      "line": 46
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestTheListTellsTheTruth",
+      "kind": "function",
+      "line": 75
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestSorting",
+      "kind": "function",
+      "line": 89
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestFilter",
+      "kind": "function",
+      "line": 113
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestSelecting",
+      "kind": "function",
+      "line": 173
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestTabsAreIndependent",
+      "kind": "function",
+      "line": 214
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestTabsComeBackIfWanted",
+      "kind": "function",
+      "line": 236
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestSplitCopies",
+      "kind": "function",
+      "line": 263
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestLook",
+      "kind": "function",
+      "line": 285
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestDialogsFit",
+      "kind": "function",
+      "line": 330
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/browse_test.go",
+      "name": "TestTinyAndResizedTerminals",
+      "kind": "function",
+      "line": 362
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestDeleteForGoodCanBeCancelled",
+      "kind": "function",
+      "line": 12
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestDeleteForGoodAnnouncesHowMuch",
+      "kind": "function",
+      "line": 33
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestBulkActionsUseTheMarksNotTheCursor",
+      "kind": "function",
+      "line": 56
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestPasteConflictFile",
+      "kind": "function",
+      "line": 78
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestPasteConflictEscapeNeverOverwrites",
+      "kind": "function",
+      "line": 123
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestPasteConflictDirectory",
+      "kind": "function",
+      "line": 144
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestPasteConflictForEach",
+      "kind": "function",
+      "line": 180
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestImpossiblePastes",
+      "kind": "function",
+      "line": 232
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "notRoot",
+      "kind": "function",
+      "line": 279
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestFailuresAreShownAndHarmless",
+      "kind": "function",
+      "line": 288
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestCopyKeepsWhatMatters",
+      "kind": "function",
+      "line": 343
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestPasteFollowingSymlinks",
+      "kind": "function",
+      "line": 364
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestBigTree",
+      "kind": "function",
+      "line": 395
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestTrash",
+      "kind": "function",
+      "line": 416
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestNewFileAndDirectory",
+      "kind": "function",
+      "line": 499
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestRename",
+      "kind": "function",
+      "line": 533
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/fileops_test.go",
+      "name": "TestLettersInAFieldAreText",
+      "kind": "function",
+      "line": 578
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "program",
+      "kind": "var",
+      "line": 39
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "patience",
+      "kind": "const",
+      "line": 43
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "running",
+      "kind": "var",
+      "line": 46
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "TestMain",
+      "kind": "function",
+      "line": 48
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "testMain",
+      "kind": "function",
+      "line": 50
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "world",
+      "kind": "type",
+      "line": 75
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "offLimits",
+      "kind": "var",
+      "line": 85
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "newWorld",
+      "kind": "function",
+      "line": 90
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "removeAll",
+      "kind": "function",
+      "line": 155
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "must",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 165
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "add",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 174
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "config",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 192
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "path",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 200
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "read",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 202
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "run",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 210
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "needs",
+      "kind": "function",
+      "line": 222
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "tree",
+      "kind": "function",
+      "line": 233
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "tree",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 263
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "brief",
+      "kind": "function",
+      "line": 268
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "differences",
+      "kind": "function",
+      "line": 276
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "with",
+      "kind": "function",
+      "line": 296
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "gone",
+      "kind": "const",
+      "line": 308
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "withDirs",
+      "kind": "function",
+      "line": 312
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "wantTree",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 323
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "app",
+      "kind": "type",
+      "line": 338
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "open",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 352
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "openSized",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 357
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "start",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 365
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "screen",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 407
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "hasExited",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 426
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "waitFor",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 435
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "see",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 448
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "notSee",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 456
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "keys",
+      "kind": "var",
+      "line": 463
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "press",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 474
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "write",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 495
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "send",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 501
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "settle",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 512
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "replace",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 522
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "cursorColor",
+      "kind": "const",
+      "line": 530
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "pane",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 534
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "entryRow",
+      "kind": "var",
+      "line": 565
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "entries",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 568
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "lists",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 584
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "on",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 598
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "enter",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 623
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "mark",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 634
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "dismiss",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 644
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "row",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 653
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "choose",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 658
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "click",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 671
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "clickButton",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 683
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "clickAt",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 697
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "quit",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 707
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "wantUnchanged",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 716
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "wantExactly",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 726
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "wantExit",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 732
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/harness_test.go",
+      "name": "lineWith",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 752
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "awkwardNames",
+      "kind": "var",
+      "line": 14
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "bystander",
+      "kind": "const",
+      "line": 47
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "forEachName",
+      "kind": "function",
+      "line": 52
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "moved",
+      "kind": "function",
+      "line": 77
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "goToTarget",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 91
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestCopyAnyName",
+      "kind": "function",
+      "line": 97
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestMoveAnyName",
+      "kind": "function",
+      "line": 106
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestTrashAndRestoreAnyName",
+      "kind": "function",
+      "line": 115
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestDeleteAnyNameForGood",
+      "kind": "function",
+      "line": 124
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestCompressAndExtractAnyName",
+      "kind": "function",
+      "line": 136
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/names_test.go",
+      "name": "TestRenameToAnyName",
+      "kind": "function",
+      "line": 170
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "TestCommandLineOptions",
+      "kind": "function",
+      "line": 12
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "TestSignalsLeaveAUsableTerminal",
+      "kind": "function",
+      "line": 58
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "TestQuitting",
+      "kind": "function",
+      "line": 71
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "TestStateIsPrivateAndInItsPlace",
+      "kind": "function",
+      "line": 94
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "TestOddStartDirectories",
+      "kind": "function",
+      "line": 133
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/program_test.go",
+      "name": "waitForExitOr",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 161
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "setField",
+      "kind": "method",
+      "receiver": "*app",
+      "line": 12
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestBatchRename",
+      "kind": "function",
+      "line": 22
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestSedReplace",
+      "kind": "function",
+      "line": 90
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestFind",
+      "kind": "function",
+      "line": 124
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestArchiveFormats",
+      "kind": "function",
+      "line": 194
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestCompressRefusesAnExistingName",
+      "kind": "function",
+      "line": 238
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestExtract",
+      "kind": "function",
+      "line": 250
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestBrowsingAnArchive",
+      "kind": "function",
+      "line": 306
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestCompareFiles",
+      "kind": "function",
+      "line": 336
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestCompareDirectories",
+      "kind": "function",
+      "line": 361
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestPermissions",
+      "kind": "function",
+      "line": 394
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestCommandLine",
+      "kind": "function",
+      "line": 420
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestMultiply",
+      "kind": "function",
+      "line": 472
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "repository",
+      "kind": "method",
+      "receiver": "*world",
+      "line": 482
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestGitStageAndCommit",
+      "kind": "function",
+      "line": 490
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestSettings",
+      "kind": "function",
+      "line": 521
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/acceptance",
+      "file": "internal/acceptance/tools_test.go",
+      "name": "TestABrokenConfigNeverStopsTheStart",
+      "kind": "function",
+      "line": 550
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/activitylog",
@@ -29751,7 +30707,7 @@
       "file": "internal/ui/bashconsole.go",
       "name": "parseCdCommand",
       "kind": "function",
-      "line": 720
+      "line": 721
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -29759,7 +30715,7 @@
       "name": "changeDirectory",
       "kind": "method",
       "receiver": "*Root",
-      "line": 738
+      "line": 739
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -41327,14 +42283,14 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/dirpicker.go",
-      "name": "dirPickerWidth",
+      "name": "dirPickerHeight",
       "kind": "const",
       "line": 17
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/dirpicker.go",
-      "name": "dirPickerHeight",
+      "name": "dirPickerWidth",
       "kind": "const",
       "line": 17
     },
@@ -56848,21 +57804,21 @@
       "name": "pasteOneRemote",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1032
+      "line": 1038
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteLogCategory",
       "kind": "function",
-      "line": 1115
+      "line": 1121
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteLogVerb",
       "kind": "function",
-      "line": 1125
+      "line": 1131
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56870,7 +57826,7 @@
       "name": "applyPasteOneResult",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1136
+      "line": 1142
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56878,7 +57834,7 @@
       "name": "recordPasteError",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1188
+      "line": 1194
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56886,7 +57842,7 @@
       "name": "pasteItemDone",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1198
+      "line": 1204
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56894,14 +57850,14 @@
       "name": "finishPasteJob",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1217
+      "line": 1223
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteSummaryError",
       "kind": "function",
-      "line": 1306
+      "line": 1312
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56909,7 +57865,7 @@
       "name": "pasteConflictFound",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1336
+      "line": 1342
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56917,14 +57873,14 @@
       "name": "resolveConflictAsync",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1369
+      "line": 1375
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "folderChild",
       "kind": "type",
-      "line": 1402
+      "line": 1408
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56932,14 +57888,14 @@
       "name": "mergeFolder",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1411
+      "line": 1417
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "listFolderChildren",
       "kind": "function",
-      "line": 1418
+      "line": 1424
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56947,14 +57903,14 @@
       "name": "applyFolderChildren",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1440
+      "line": 1446
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "removeEmptiedDirs",
       "kind": "function",
-      "line": 1468
+      "line": 1474
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56962,7 +57918,7 @@
       "name": "showPasteConflictDialog",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1484
+      "line": 1490
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56970,7 +57926,7 @@
       "name": "refreshPasteConflictDialog",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1502
+      "line": 1508
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -56978,63 +57934,63 @@
       "name": "resizePasteConflictDialog",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1514
+      "line": 1520
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictOverwriteItem",
       "kind": "const",
-      "line": 1546
+      "line": 1552
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictOverwriteAllItem",
       "kind": "const",
-      "line": 1547
+      "line": 1553
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictMergeItem",
       "kind": "const",
-      "line": 1548
+      "line": 1554
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictMergeAllItem",
       "kind": "const",
-      "line": 1549
+      "line": 1555
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictSkipItem",
       "kind": "const",
-      "line": 1550
+      "line": 1556
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictSkipAllItem",
       "kind": "const",
-      "line": 1551
+      "line": 1557
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictIfNewerItem",
       "kind": "const",
-      "line": 1552
+      "line": 1558
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/pasteconflict.go",
       "name": "pasteConflictIfNotEmptyItem",
       "kind": "const",
-      "line": 1553
+      "line": 1559
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -57042,7 +57998,7 @@
       "name": "renderPasteConflictDialog",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1563
+      "line": 1569
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -57050,7 +58006,7 @@
       "name": "newPasteConflictDialog",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1587
+      "line": 1593
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -57058,7 +58014,7 @@
       "name": "chooseConflictResolution",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1611
+      "line": 1617
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -57066,7 +58022,7 @@
       "name": "advancePasteConflicts",
       "kind": "method",
       "receiver": "*Root",
-      "line": 1632
+      "line": 1638
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64832,7 +65788,7 @@
       "name": "cancelSedPreview",
       "kind": "method",
       "receiver": "*Root",
-      "line": 468
+      "line": 471
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64840,7 +65796,7 @@
       "name": "animateSedPreviewProgress",
       "kind": "method",
       "receiver": "*Root",
-      "line": 480
+      "line": 483
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64848,7 +65804,7 @@
       "name": "renderSedPreviewStatus",
       "kind": "method",
       "receiver": "*Root",
-      "line": 508
+      "line": 511
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64856,21 +65812,21 @@
       "name": "showSedPreviewResult",
       "kind": "method",
       "receiver": "*Root",
-      "line": 524
+      "line": 527
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/sedreplace.go",
       "name": "sedPreviewRow",
       "kind": "type",
-      "line": 539
+      "line": 542
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/sedreplace.go",
       "name": "sedPreviewRows",
       "kind": "function",
-      "line": 560
+      "line": 563
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64878,7 +65834,7 @@
       "name": "renderSedPreviewTable",
       "kind": "method",
       "receiver": "*Root",
-      "line": 603
+      "line": 606
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64886,7 +65842,7 @@
       "name": "newSedPreviewLayout",
       "kind": "method",
       "receiver": "*Root",
-      "line": 639
+      "line": 642
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64894,7 +65850,7 @@
       "name": "backToSedForm",
       "kind": "method",
       "receiver": "*Root",
-      "line": 670
+      "line": 673
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64902,7 +65858,7 @@
       "name": "closeSedPreview",
       "kind": "method",
       "receiver": "*Root",
-      "line": 681
+      "line": 684
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64910,7 +65866,7 @@
       "name": "confirmApplySed",
       "kind": "method",
       "receiver": "*Root",
-      "line": 692
+      "line": 695
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64918,7 +65874,7 @@
       "name": "SedReplaceShortcut",
       "kind": "method",
       "receiver": "*Root",
-      "line": 725
+      "line": 728
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -64926,7 +65882,7 @@
       "name": "applySedTheme",
       "kind": "method",
       "receiver": "*Root",
-      "line": 735
+      "line": 738
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -67544,14 +68500,14 @@
       "file": "internal/ui/suspend.go",
       "name": "suspendDepth",
       "kind": "var",
-      "line": 13
+      "line": 20
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/suspend.go",
       "name": "SuspendedForExternalProcess",
       "kind": "function",
-      "line": 33
+      "line": 40
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -67559,7 +68515,14 @@
       "name": "suspend",
       "kind": "method",
       "receiver": "*Root",
-      "line": 42
+      "line": 49
+    },
+    {
+      "package": "github.com/jagottsicher/breakthrough/internal/ui",
+      "file": "internal/ui/suspend.go",
+      "name": "reclaimTerminal",
+      "kind": "function",
+      "line": 65
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -72601,14 +73564,14 @@
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/viewer.go",
-      "name": "viewerMinWidth",
+      "name": "viewerMinHeight",
       "kind": "const",
       "line": 25
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/viewer.go",
-      "name": "viewerMinHeight",
+      "name": "viewerMinWidth",
       "kind": "const",
       "line": 25
     },
@@ -73894,5 +74857,5 @@
       "line": 120
     }
   ],
-  "merkle_root": "bbce64cca5e7478439afccc431e3abf39c8f2c3fa88c4eb627b11ecde5baab88"
+  "merkle_root": "1e908b1ffc84991181eb807cd1f7c547e4f02c33ffce4c8846120ff699bb29b1"
 }
