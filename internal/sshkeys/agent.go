@@ -3,10 +3,15 @@ package sshkeys
 import (
 	"net"
 	"os"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
+
+// agentTimeout keeps an agent that accepts connections but never answers (a
+// forwarded one whose own connection has died) from blocking the screen.
+const agentTimeout = 2 * time.Second
 
 // AgentFingerprints returns the SHA256 fingerprints of every identity
 // currently loaded in the running ssh-agent behind SSH_AUTH_SOCK — the
@@ -26,11 +31,12 @@ func AgentFingerprints() map[string]bool {
 	if socketPath == "" {
 		return nil
 	}
-	conn, err := net.Dial("unix", socketPath)
+	conn, err := net.DialTimeout("unix", socketPath, agentTimeout)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(agentTimeout))
 
 	keys, err := agent.NewClient(conn).List()
 	if err != nil {

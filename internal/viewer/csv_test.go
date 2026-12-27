@@ -1,6 +1,9 @@
 package viewer
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCSVDelimiterFor(t *testing.T) {
 	cases := []struct {
@@ -92,5 +95,27 @@ func TestFormatCSVTableTrimsLeadingSpaceAfterDelimiter(t *testing.T) {
 		"x  y   z\n"
 	if got != want {
 		t.Errorf("FormatCSVTable =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestFormatCSVTableBoundsItsOutput: padding every row to the widest cell
+// turned 110 KB of input into 200 MB of blanks.
+func TestFormatCSVTableBoundsItsOutput(t *testing.T) {
+	content := strings.Repeat("a", 100<<10) + ",b\n" + strings.Repeat("x,y\n", 2000)
+	got, err := FormatCSVTable(content, ',')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) > 1<<20 {
+		t.Errorf("%d bytes of output for %d bytes of input", len(got), len(content))
+	}
+	if first, _, _ := strings.Cut(got, "\n"); !strings.HasSuffix(first, "a…  b") {
+		t.Errorf("first row ends in %q, want the shortened cell, then b", first[max(0, len(first)-20):])
+	}
+
+	// Many short cells next to one row with thousands of columns.
+	wide := strings.Repeat("x\n", 200_000) + strings.Repeat("y,", 5000) + "\n"
+	if _, err := FormatCSVTable(wide, ','); err == nil {
+		t.Error("want an error (the caller then shows plain text), not a gigantic table")
 	}
 }

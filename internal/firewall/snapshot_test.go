@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -34,9 +35,44 @@ func TestReadSnapshotNoBackendIsNotAnError(t *testing.T) {
 }
 
 func TestReadSnapshotSurfacesAParseError(t *testing.T) {
-	isolateDetection(t, nil, nil, nil, "Status: active\nTo  Action  From\n--  ------  ----\nnot a real rule line\n", nil, nil, nil, "", nil)
+	isolateDetection(t, errNotFound, nil, nil, "", nil, []byte(`{"nftables":[{"table":{}},{"chain":7}]}`), nil, "", nil)
 	if _, err := ReadSnapshot(); err == nil {
-		t.Error("expected an error for a rule line ParseUFWStatusVerbose cannot understand")
+		t.Error("expected an error for nft output ParseNFTRuleset cannot read")
+	}
+}
+
+// TestReadSnapshotNamesActiveUFWWithoutRoot: ufw's own configuration is
+// world-readable, so an ordinary user can still be told which firewall is
+// active, and add a rule to it through sudo.
+func TestReadSnapshotNamesActiveUFWWithoutRoot(t *testing.T) {
+	denied := errors.New("You need to be root to run this script")
+	isolateDetection(t, nil, nil, nil, "", denied, nil, denied, "", denied)
+	writeFile(t, ufwConfPath, "# comment\nENABLED=yes\n", 0o600)
+	snap, err := ReadSnapshot()
+	if snap.Backend != BackendUFW {
+		t.Errorf("Backend = %q, want ufw", snap.Backend)
+	}
+	if err == nil || !strings.Contains(err.Error(), "needs root") || !strings.Contains(err.Error(), "ufw is active") {
+		t.Errorf("err = %v, want it to say that ufw is active and why its rules are missing", err)
+	}
+}
+
+// TestReadSnapshotNeverGuessesABackendWithoutRoot: with nft and iptables
+// both refusing, blaming iptables (or claiming there's no firewall) would
+// be a guess.
+func TestReadSnapshotNeverGuessesABackendWithoutRoot(t *testing.T) {
+	denied := errors.New("Operation not permitted")
+	for name, iptablesPath := range map[string]error{"with iptables": nil, "without iptables": errNotFound} {
+		t.Run(name, func(t *testing.T) {
+			isolateDetection(t, nil, nil, iptablesPath, "", denied, nil, denied, "", denied)
+			snap, err := ReadSnapshot()
+			if snap.Backend != BackendNone {
+				t.Errorf("Backend = %q, want none claimed", snap.Backend)
+			}
+			if err == nil || !strings.Contains(err.Error(), "needs root") {
+				t.Errorf("err = %v, want it to say that this needs root", err)
+			}
+		})
 	}
 }
 

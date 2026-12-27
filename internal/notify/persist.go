@@ -130,7 +130,7 @@ func (s *Store) load() {
 // human-readable JSON — a no-op when persistPath is "" (an ordinary
 // New() Store, or NewWithPersistence("")), and best-effort otherwise
 // (see this file's own doc comment on why a write failure is never
-// surfaced). Snapshots under the lock, then writes after releasing
+// surfaced). Snapshots under mu, then writes after releasing
 // it — the same "never hold the lock during real I/O" shape Messages()
 // itself already follows, so a slow disk never blocks a concurrent
 // Push/SetRead/Delete from a different goroutine.
@@ -138,10 +138,12 @@ func (s *Store) save() {
 	if s.persistPath == "" {
 		return
 	}
-	s.mu.Lock()
-	messages := make([]Message, len(s.messages))
-	copy(messages, s.messages)
-	s.mu.Unlock()
+	// Taken before the snapshot, not just around the write: otherwise two
+	// concurrent saves could finish in the wrong order and leave the
+	// older snapshot on disk.
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	messages := s.Messages()
 
 	out := make([]persistedMessage, len(messages))
 	for i, m := range messages {
@@ -158,8 +160,9 @@ func (s *Store) save() {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(s.persistPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.persistPath), 0o700); err != nil {
 		return
 	}
-	_ = os.WriteFile(s.persistPath, data, 0o644)
+	// Private: messages name hosts, paths and commands.
+	_ = session.WriteFileAtomic(s.persistPath, data, 0o600)
 }

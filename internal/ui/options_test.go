@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -386,5 +387,47 @@ func TestOptionsPersistDoesNotClobberOtherKeys(t *testing.T) {
 	}
 	if values["color_scheme"] != "default" {
 		t.Errorf("color_scheme = %q, want %q, file: %v", values["color_scheme"], "default", values)
+	}
+}
+
+// TestIntSettingsAreClampedToUsableValues: a follow interval of 0 crashed
+// the whole program (time.NewTicker), whether typed or read from a file.
+func TestIntSettingsAreClampedToUsableValues(t *testing.T) {
+	defaults := config.DefaultSettings()
+	s := defaults
+	clampIntSettings(&s)
+	if !reflect.DeepEqual(s, defaults) {
+		t.Errorf("the defaults themselves were changed: %+v", s)
+	}
+
+	s.LogAuditFollowIntervalMS, s.LogAuditJournalLines = 0, -5
+	s.TrashQuotaPercent, s.DuplicateNumberPadding = 900, 1<<40
+	clampIntSettings(&s)
+	if s.LogAuditFollowIntervalMS != 250 || s.LogAuditJournalLines != 10 || s.TrashQuotaPercent != 100 || s.DuplicateNumberPadding != 20 {
+		t.Errorf("not clamped: interval=%d lines=%d quota=%d padding=%d",
+			s.LogAuditFollowIntervalMS, s.LogAuditJournalLines, s.TrashQuotaPercent, s.DuplicateNumberPadding)
+	}
+
+	isolateUserConfigFile(t)
+	r, err := NewRoot(tview.NewApplication(), t.TempDir())
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	found := map[string]bool{}
+	for _, category := range optionCategories() {
+		for _, opt := range category.options {
+			if opt.key == "log_audit_follow_interval_ms" {
+				opt.apply(r, "0")
+			}
+			if _, ok := intSettingRanges[opt.key]; ok {
+				found[opt.key] = true
+			}
+		}
+	}
+	if r.settings.LogAuditFollowIntervalMS != 250 {
+		t.Errorf("typed 0 gave %d, want 250", r.settings.LogAuditFollowIntervalMS)
+	}
+	if len(found) != len(intSettingRanges) {
+		t.Errorf("only %v of the keys in intSettingRanges are real options", found)
 	}
 }

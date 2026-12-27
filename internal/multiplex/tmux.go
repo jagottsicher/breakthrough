@@ -3,20 +3,20 @@ package multiplex
 import (
 	"errors"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
-// tmuxListFormat asks tmux for exactly two fields per session, tab-
-// separated — a real tab byte in this Go string literal, not the two-
-// character "\t" some shells would otherwise need escaping (confirmed
-// directly against a real tmux 3.7c that a literal tab in the format
-// string comes back verbatim, live-tested rather than assumed) —
-// robust, machine-parsable output instead of tmux's own human-readable
-// default listing (`created ... [80x24]`), the same "ask for a script-
+// tmuxListFormat asks tmux for exactly two fields per session, the client
+// count first: a number never contains the space that separates them, while
+// a session name may. Not a tab: outside a UTF-8 locale tmux prints that as
+// "_" (seen with 3.5a under LC_ALL=C), which left the list empty.
+// Machine-parsable output instead of tmux's own human-readable
+// default listing (`created ... [80x24]`) is the same "ask for a script-
 // friendly format instead of parsing a pretty-printed one" preference
 // this project's own internal/firewall already shows for `nft -j` over
 // plain `nft list`.
-const tmuxListFormat = "#{session_name}\t#{session_attached}"
+const tmuxListFormat = "#{session_attached} #{session_name}"
 
 // runTmuxList is a package-level swappable var — see runScreenList's
 // own doc comment for the identical reasoning: tmux also exits non-zero
@@ -40,16 +40,13 @@ var runTmuxList = func() (string, error) {
 func parseTmuxList(text string) []Session {
 	var sessions []Session
 	for _, line := range strings.Split(text, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 2 {
-			continue
-		}
-		name := fields[0]
-		if name == "" {
+		attached, name, ok := strings.Cut(line, " ")
+		clients, err := strconv.Atoi(attached)
+		if !ok || err != nil || name == "" {
 			continue
 		}
 		sessionStatus := StatusDetached
-		if fields[1] == "1" {
+		if clients > 0 { // a count, not a flag: several clients can share a session
 			sessionStatus = StatusAttached
 		}
 		sessions = append(sessions, Session{
@@ -76,10 +73,15 @@ func listTmuxSessions() ([]Session, error) {
 // already attached somewhere else works the same way regardless of
 // which backend it came from.
 func tmuxAttachCommand(s Session) []string {
-	return []string{"tmux", "attach", "-d", "-t", s.Name}
+	return []string{"tmux", "attach", "-d", "-t", tmuxTarget(s)}
 }
 
 // tmuxCloseCommand builds the real command that ends s outright.
 func tmuxCloseCommand(s Session) []string {
-	return []string{"tmux", "kill-session", "-t", s.Name}
+	return []string{"tmux", "kill-session", "-t", tmuxTarget(s)}
 }
+
+// tmuxTarget names exactly s. Without the "=", tmux falls back to any
+// session whose name merely starts with s.Name once s itself is gone —
+// closing "foo" would then end "foobar".
+func tmuxTarget(s Session) string { return "=" + s.Name }

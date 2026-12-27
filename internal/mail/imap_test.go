@@ -2,8 +2,12 @@ package mail
 
 import (
 	"errors"
+	"io"
 	"net"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	imap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -211,5 +215,72 @@ func TestIMAPConfigMailboxDefaults(t *testing.T) {
 func TestIMAPSourceNameReturnsHost(t *testing.T) {
 	if got := NewIMAPSource(IMAPConfig{Host: "imap.example.com"}).Name(); got != "imap.example.com" {
 		t.Errorf("Name() = %q, want %q", got, "imap.example.com")
+	}
+}
+
+// startSilentTCPServer accepts connections, sends greeting and then never
+// answers anything again.
+func startSilentTCPServer(t *testing.T, greeting string) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_, _ = io.WriteString(conn, greeting)
+				_, _ = io.Copy(io.Discard, conn)
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// TestIMAPSourceUnreadCountGivesUpOnAServerThatStopsAnswering: the poll
+// that calls this never starts a second one while the first still runs,
+// so a hang here would silence the badge until the next restart.
+func TestIMAPSourceUnreadCountGivesUpOnAServerThatStopsAnswering(t *testing.T) {
+	original := imapExchangeTimeout
+	imapExchangeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { imapExchangeTimeout = original })
+	addr := startSilentTCPServer(t, "* OK [CAPABILITY IMAP4rev1 STARTTLS] ready\r\n")
+	host, portText, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeNetrc(t, "machine 127.0.0.1 login alice password s3cret")
+
+	for _, tc := range []struct {
+		name     string
+		startTLS bool
+	}{{"login", false}, {"STARTTLS", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.startTLS {
+				withFakeIMAPDial(t, addr)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := NewIMAPSource(IMAPConfig{Host: host, Port: port, StartTLS: tc.startTLS}).UnreadCount()
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "no answer") {
+					t.Errorf("err = %v, want it to say the server gave no answer", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("UnreadCount is still waiting")
+			}
+		})
 	}
 }

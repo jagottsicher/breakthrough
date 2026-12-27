@@ -132,6 +132,19 @@ type pasteJob struct {
 	cut     bool
 	destDir string
 
+	// items is what this job was started with — finishPasteJob compares
+	// it with the clipboard before clearing that.
+	items []string
+
+	// mergedDirs are the source folders of a Cut that mergeFolder split
+	// into their children, outermost first. finishPasteJob removes the
+	// ones that ended up empty.
+	mergedDirs []string
+
+	// sameServer: srcClient and destClient are two connections to the same
+	// account on the same machine (one server open in two tabs).
+	sameServer bool
+
 	// srcClient/destClient are nil for an ordinary local Paste — the
 	// same "nil means local" convention remotepaste.go's own
 	// transferSide/clipboardSourceClient/Panel.remote already use
@@ -444,7 +457,7 @@ func (r *Root) reallyStartPaste(items []string, cut bool, destDir string, follow
 	job := &pasteJob{
 		ctx: ctx, cancel: cancel, cut: cut, destDir: destDir, followSymlinks: followSymlinks,
 		restoreDests: restoreDests, restoreTrashDir: restoreTrashDir, destDirs: destDirs,
-		total: len(items), remaining: len(items), startedAt: time.Now(),
+		items: items, total: len(items), remaining: len(items), startedAt: time.Now(),
 		sourceDirs:            distinctParentDirs(items),
 		lastReloadedRemaining: len(items),
 		skipAttributes:        skipAttributes,
@@ -452,6 +465,7 @@ func (r *Root) reallyStartPaste(items []string, cut bool, destDir string, follow
 		autoMergeDirectories:  autoMergeDirectories,
 		srcClient:             srcClient,
 		destClient:            destClient,
+		sameServer:            r.sameServer(srcClient, destClient),
 	}
 	source := destDir // Restore-from-Trash has no single meaningful "source" dir of its own (see restoreDests); an ordinary Paste's real source(s) are items themselves
 	if len(items) == 1 {
@@ -750,7 +764,7 @@ func (r *Root) pasteWalk(job *pasteJob, items []string) {
 		// genuine error like any other real failure. pasteOverlaps folds
 		// in the identical check for a same-connection remote job too —
 		// see its own doc comment.
-		if pasteOverlaps(job, src, dst) {
+		if pasteOverlaps(job, src, dst) || overlapsThroughAlias(job, src, dst) {
 			r.reportPasteOutcome(job, func() {
 				r.recordPasteError(job, fmt.Errorf("%s: source and destination are the same, or one is inside the other", filepath.Base(src)))
 			})
@@ -1054,14 +1068,30 @@ func (r *Root) pasteOneRemote(job *pasteJob, src, dst string, force bool, mode f
 		job.ioMu.Unlock()
 		return
 	}
-	skipped, err := runPasteTransferItem(srcSide, destSide, src, dst, force, mode, onFile, onBytes, &job.skippedSymlinks)
-	if err == nil && job.cut && !skipped {
+	skippedBefore := len(job.skippedSymlinks)
+	var skipped bool
+	var err error
+	if force && mode == fsops.ReplaceEntirely && pasteOverlaps(job, dst, src) {
+		// The other way round from pasteWalk's own check: dst contains
+		// src, so making room for the copy would delete what is to be
+		// copied. fsops.Copy/Move refuse the same thing locally.
+		err = fmt.Errorf("%s contains %s — replacing it would delete the source", dst, src)
+	} else {
+		skipped, err = runPasteTransferItem(srcSide, destSide, src, dst, force, mode, onFile, onBytes, &job.skippedSymlinks)
+	}
+	if err == nil && job.cut && !skipped && job.ctx.Err() == nil {
+		// ctx: a transfer can't be interrupted (see remotefs.Client), so a
+		// cancelled Cut still gets here, and must keep its source.
+		//
 		// !skipped: src itself was a symlink, left untouched — nothing
 		// was actually copied anywhere, so the original must survive
 		// (the same guard runRemotePaste, this engine's now-superseded
 		// predecessor, already applied for the identical reason).
-		err = removeTransferSource(job.srcClient, src)
-		if err != nil {
+		if n := len(job.skippedSymlinks) - skippedBefore; n > 0 {
+			// Removing src now would delete those links for good: they
+			// exist nowhere on the destination.
+			err = fmt.Errorf("copied, but kept the original %s: %d symlink(s) inside it could not be transferred", src, n)
+		} else if err = removeTransferSource(job.srcClient, src); err != nil {
 			err = fmt.Errorf("copied, but could not remove the original %s: %w", src, err)
 		}
 	}
@@ -1188,6 +1218,18 @@ func (r *Root) finishPasteJob(job *pasteJob) {
 	if r.pasteJob != job {
 		return // already superseded/cancelled — see cancelPasteJob
 	}
+	if dirs := job.mergedDirs; len(dirs) > 0 {
+		// Possibly remote, so not here on the UI goroutine; then back here.
+		job.mergedDirs = nil
+		r.safeGo("paste (emptied folders)", func() { r.finishPasteJob(job) }, func() {
+			errs := removeEmptiedDirs(transferSide{client: job.srcClient}, dirs)
+			r.app.QueueUpdateDraw(func() {
+				job.errors = append(job.errors, errs...)
+				r.finishPasteJob(job)
+			})
+		})
+		return
+	}
 	r.pasteJob = nil
 	if job.succeeded > 0 {
 		r.activity.Logger.Action(pasteLogCategory(job), fmt.Sprintf("%s %d item(s)", pasteLogVerb(job), job.succeeded))
@@ -1200,7 +1242,11 @@ func (r *Root) finishPasteJob(job *pasteJob) {
 	// process exits.
 	job.cancel()
 
-	if job.cut && job.restoreDests == nil && len(job.errors) == 0 && len(job.skippedSymlinks) == 0 {
+	if job.cut && job.restoreDests == nil && len(job.errors) == 0 && len(job.skippedSymlinks) == 0 &&
+		r.clipboardMatches(job.items, job.srcClient, true) {
+		// clipboardMatches: whatever the user copied or cut while this
+		// job was still running is not this job's to clear.
+		//
 		// job.restoreDests == nil excludes Restore-from-Trash: it also
 		// sets job.cut (it genuinely is a move), but was never sourced
 		// from r.clipboard in the first place — clearing it here would
@@ -1316,7 +1362,17 @@ func (r *Root) pasteConflictFound(job *pasteJob, c pasteConflict) {
 // (see job.ioMu's own doc comment) — this just starts it without
 // waiting for that turn, the same as pasteWalk's own non-conflicting
 // items already do.
+//
+// For two folders the conditional rules can't be answered from the
+// folders themselves (a directory's own size and mtime say nothing about
+// the files in it), so those are applied file by file — see mergeFolder.
 func (r *Root) resolveConflictAsync(job *pasteJob, c pasteConflict, resolution conflictResolution) {
+	conditional := resolution == resolveOverwriteIfNewer || resolution == resolveOverwriteIfSourceNotEmpty
+	if conditional && c.srcInfo.IsDir() && c.dstInfo.IsDir() {
+		r.mergeFolder(job, c, resolution)
+		return
+	}
+
 	mode := fsops.ReplaceEntirely
 	switch resolution {
 	case resolveSkip:
@@ -1330,7 +1386,7 @@ func (r *Root) resolveConflictAsync(job *pasteJob, c pasteConflict, resolution c
 			return
 		}
 	case resolveOverwriteIfSourceNotEmpty:
-		if c.srcInfo.Size() == 0 {
+		if !c.srcInfo.IsDir() && c.srcInfo.Size() == 0 {
 			r.pasteItemDone(job)
 			return
 		}
@@ -1338,6 +1394,87 @@ func (r *Root) resolveConflictAsync(job *pasteJob, c pasteConflict, resolution c
 	r.safeGo("paste (conflict)", func() { r.pasteItemDone(job) }, func() {
 		r.pasteOne(job, c.src, c.dst, true, mode)
 	})
+}
+
+// folderChild is one entry of a source folder mergeFolder is working
+// through: a conflict if the destination folder has the same name, a
+// plain paste otherwise.
+type folderChild struct {
+	pasteConflict
+	isNew bool // nothing at dst yet, dstInfo is nil
+}
+
+// mergeFolder applies a conditional rule to a folder that exists on both
+// sides, one level at a time: every child becomes an item of job in its
+// own right, so a file only one side has is always kept, and a file both
+// have is replaced only if the rule holds for that file.
+func (r *Root) mergeFolder(job *pasteJob, c pasteConflict, resolution conflictResolution) {
+	r.safeGo("paste (folder conflict)", func() { r.pasteItemDone(job) }, func() {
+		children, err := listFolderChildren(transferSide{client: job.srcClient}, transferSide{client: job.destClient}, c.src, c.dst)
+		r.app.QueueUpdateDraw(func() { r.applyFolderChildren(job, c.src, children, err, resolution) })
+	})
+}
+
+func listFolderChildren(srcSide, destSide transferSide, src, dst string) ([]folderChild, error) {
+	entries, err := srcSide.list(src)
+	if err != nil {
+		return nil, err
+	}
+	children := make([]folderChild, 0, len(entries))
+	for _, entry := range entries {
+		child := folderChild{pasteConflict: pasteConflict{src: srcSide.join(src, entry.Name), dst: destSide.join(dst, entry.Name)}}
+		if child.srcInfo, err = srcSide.lstat(child.src); err != nil {
+			return nil, err
+		}
+		if child.dstInfo, child.isNew, err = destSide.statOrNotExist(child.dst); err != nil {
+			return nil, err
+		}
+		children = append(children, child)
+	}
+	return children, nil
+}
+
+// applyFolderChildren is mergeFolder's own second half, on the UI
+// goroutine. The children are counted before the folder itself is marked
+// done, so job can't reach zero remaining items in between.
+func (r *Root) applyFolderChildren(job *pasteJob, src string, children []folderChild, err error, resolution conflictResolution) {
+	if job.ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		r.recordPasteError(job, err)
+		return
+	}
+	job.total += len(children)
+	job.remaining += len(children)
+	if job.cut {
+		job.mergedDirs = append(job.mergedDirs, src)
+	}
+	for _, child := range children {
+		if child.isNew {
+			r.safeGo("paste", func() { r.pasteItemDone(job) }, func() {
+				r.pasteOne(job, child.src, child.dst, false, fsops.ReplaceEntirely)
+			})
+			continue
+		}
+		r.resolveConflictAsync(job, child.pasteConflict, resolution)
+	}
+	r.pasteItemDone(job)
+}
+
+// removeEmptiedDirs finishes the Cut of every folder mergeFolder split up
+// (dirs, outermost first): innermost first, and only if nothing was left
+// behind in it.
+func removeEmptiedDirs(side transferSide, dirs []string) (errs []error) {
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if left, err := side.list(dirs[i]); err != nil || len(left) > 0 {
+			continue
+		}
+		if err := side.removeEmptyDir(dirs[i]); err != nil {
+			errs = append(errs, fmt.Errorf("moved, but could not remove the empty folder %s: %w", dirs[i], err))
+		}
+	}
+	return errs
 }
 
 // showPasteConflictDialog shows c (already resolved to be the one to

@@ -2366,7 +2366,7 @@ func TestPanelLoadResetsSelection(t *testing.T) {
 		t.Fatalf("setup: expected 1 selected entry, got %d", len(p.selected))
 	}
 
-	if err := p.load(dir); err != nil {
+	if err := p.load(filepath.Join(dir, "app-data")); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if len(p.selected) != 0 {

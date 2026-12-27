@@ -260,7 +260,7 @@ func (r *Root) newSSHKeysCopyLayout() *tview.Flex {
 
 func (r *Root) setSSHKeysCopyStatus(text string, color tcell.Color) {
 	r.ssh.KeysCopyStatus.SetTextColor(color)
-	r.ssh.KeysCopyStatus.SetText(text)
+	r.ssh.KeysCopyStatus.SetText(tview.Escape(text))
 }
 
 func (r *Root) cancelSSHKeysCopy() {
@@ -340,7 +340,11 @@ func (r *Root) applySSHKeysCopy(host string, port int, user, privateKeyPath, ins
 	if err != nil {
 		return
 	}
-	if testErr := runSSHKeysTestCommand(testCommand); testErr != nil {
+	output, testErr := runSSHKeysTestCommand(testCommand)
+	if testErr == nil {
+		testErr = sshkeys.CheckTestedKey(output, privateKeyPath)
+	}
+	if testErr != nil {
 		r.activity.Logger.Action(activitylog.CategorySSHKeys, fmt.Sprintf("passwordless access to %s@%s not yet working: %v", user, host, testErr))
 		r.openConfirm(fmt.Sprintf("Key installed, but passwordless access to %s@%s does not work yet (%v). Unlock/load the private key, or check the server's own sshd config.", user, host, testErr), "OK", func() {})
 		return
@@ -362,21 +366,21 @@ const sshKeysTestTimeout = 15 * time.Second
 // suspends the TUI or attaches a real terminal: -o BatchMode=yes
 // guarantees ssh itself never blocks on a prompt, so there is nothing
 // for a human to answer here at all, only a quick pass/fail to capture.
-var runSSHKeysTestCommand = func(command string) error {
+var runSSHKeysTestCommand = func(command string) (output string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshKeysTestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(command)...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 	if err != nil {
-		if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
-			return errors.New(trimmed)
+		if trimmed := sshkeys.WithoutDebugLines(string(out)); trimmed != "" {
+			return "", errors.New(trimmed)
 		}
-		return err
+		return "", err
 	}
-	return nil
+	return string(out), nil
 }
 
 // runSSHKeysCommandFullScreen suspends the TUI and runs command through

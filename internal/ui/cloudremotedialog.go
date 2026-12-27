@@ -631,7 +631,7 @@ const cloudRemoteTestTimeout = 10 * time.Second
 // exactly, for this dialog's own status line.
 func (r *Root) setCloudRemoteDialogStatus(text string, color tcell.Color) {
 	r.cloud.RemoteDialogStatus.SetTextColor(color)
-	r.cloud.RemoteDialogStatus.SetText(text)
+	r.cloud.RemoteDialogStatus.SetText(tview.Escape(text))
 }
 
 // obscureTestParams re-obscures the value of every "key=value" entry

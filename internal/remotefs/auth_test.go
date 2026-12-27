@@ -15,7 +15,7 @@ import (
 // format PEM file (optionally passphrase-encrypted) at dir/name —
 // ssh.MarshalPrivateKey[WithPassphrase] produces the exact format a
 // real ~/.ssh/id_ed25519 already has, so this exercises the same
-// parsing path keyFileAuthMethod uses against a real key file, not a
+// parsing path keyFileSigner uses against a real key file, not a
 // hand-rolled stand-in format.
 func writeTestKeyFile(t *testing.T, dir, name string, priv ed25519.PrivateKey, passphrase string) string {
 	t.Helper()
@@ -36,13 +36,13 @@ func writeTestKeyFile(t *testing.T, dir, name string, priv ed25519.PrivateKey, p
 	return path
 }
 
-func TestKeyFileAuthMethodOnAMissingFileIsSilentlyUnavailable(t *testing.T) {
-	if _, ok := keyFileAuthMethod(filepath.Join(t.TempDir(), "nope"), nil); ok {
+func TestKeyFileSignerOnAMissingFileIsSilentlyUnavailable(t *testing.T) {
+	if _, ok := keyFileSigner(filepath.Join(t.TempDir(), "nope"), nil); ok {
 		t.Error("ok = true for a nonexistent key file, want false (not an error — the common case)")
 	}
 }
 
-func TestKeyFileAuthMethodOnAnUnencryptedKeySucceedsWithoutAPassphrasePrompt(t *testing.T) {
+func TestKeyFileSignerOnAnUnencryptedKeySucceedsWithoutAPassphrasePrompt(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestKeyFileAuthMethodOnAnUnencryptedKeySucceedsWithoutAPassphrasePrompt(t *
 	path := writeTestKeyFile(t, t.TempDir(), "id_ed25519", priv, "")
 
 	promptCalls := 0
-	_, ok := keyFileAuthMethod(path, func(string) (string, error) {
+	_, ok := keyFileSigner(path, func(string) (string, error) {
 		promptCalls++
 		return "", nil
 	})
@@ -62,14 +62,14 @@ func TestKeyFileAuthMethodOnAnUnencryptedKeySucceedsWithoutAPassphrasePrompt(t *
 	}
 }
 
-func TestKeyFileAuthMethodOnAnEncryptedKeyUsesThePassphrasePrompt(t *testing.T) {
+func TestKeyFileSignerOnAnEncryptedKeyUsesThePassphrasePrompt(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := writeTestKeyFile(t, t.TempDir(), "id_ed25519", priv, "correct horse")
 
-	_, ok := keyFileAuthMethod(path, func(string) (string, error) {
+	_, ok := keyFileSigner(path, func(string) (string, error) {
 		return "correct horse", nil
 	})
 	if !ok {
@@ -77,14 +77,14 @@ func TestKeyFileAuthMethodOnAnEncryptedKeyUsesThePassphrasePrompt(t *testing.T) 
 	}
 }
 
-func TestKeyFileAuthMethodOnAnEncryptedKeyWithTheWrongPassphraseFails(t *testing.T) {
+func TestKeyFileSignerOnAnEncryptedKeyWithTheWrongPassphraseFails(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := writeTestKeyFile(t, t.TempDir(), "id_ed25519", priv, "correct horse")
 
-	_, ok := keyFileAuthMethod(path, func(string) (string, error) {
+	_, ok := keyFileSigner(path, func(string) (string, error) {
 		return "wrong passphrase", nil
 	})
 	if ok {
@@ -92,26 +92,26 @@ func TestKeyFileAuthMethodOnAnEncryptedKeyWithTheWrongPassphraseFails(t *testing
 	}
 }
 
-func TestKeyFileAuthMethodOnAnEncryptedKeyWithNoPassphraseCallbackIsUnavailable(t *testing.T) {
+func TestKeyFileSignerOnAnEncryptedKeyWithNoPassphraseCallbackIsUnavailable(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := writeTestKeyFile(t, t.TempDir(), "id_ed25519", priv, "correct horse")
 
-	if _, ok := keyFileAuthMethod(path, nil); ok {
+	if _, ok := keyFileSigner(path, nil); ok {
 		t.Error("ok = true, want false — an encrypted key with nothing to ask for a passphrase can't be used")
 	}
 }
 
-func TestAgentAuthMethodWithNoSocketConfiguredIsUnavailable(t *testing.T) {
-	if _, ok := agentAuthMethod(""); ok {
+func TestDialAgentWithNoSocketConfiguredIsUnavailable(t *testing.T) {
+	if _, _, ok := dialAgent(""); ok {
 		t.Error("ok = true for an empty socket path, want false")
 	}
 }
 
-func TestAgentAuthMethodWithAnUnreachableSocketIsUnavailable(t *testing.T) {
-	if _, ok := agentAuthMethod(filepath.Join(t.TempDir(), "no-agent-here.sock")); ok {
+func TestDialAgentWithAnUnreachableSocketIsUnavailable(t *testing.T) {
+	if _, _, ok := dialAgent(filepath.Join(t.TempDir(), "no-agent-here.sock")); ok {
 		t.Error("ok = true for a socket nothing is listening on, want false")
 	}
 }
@@ -127,7 +127,7 @@ func TestIdentityFilesHonorsAnExplicitEmptyListInsteadOfFallingBackToDefaults(t 
 }
 
 func TestAuthMethodsReturnsNothingWhenEverythingIsExplicitlyDisabled(t *testing.T) {
-	methods := authMethods(AuthOptions{IdentityFiles: []string{}}, nil)
+	methods, _ := authMethods(AuthOptions{IdentityFiles: []string{}}, nil)
 	if len(methods) != 0 {
 		t.Errorf("len(methods) = %d, want 0", len(methods))
 	}
@@ -144,7 +144,7 @@ func TestAuthMethodsReturnsNothingWhenEverythingIsExplicitlyDisabled(t *testing.
 // here.
 func TestAuthMethodsBuildsExactlyOnePasswordMethodWhenNothingElseApplies(t *testing.T) {
 	var passwordUsed bool
-	methods := authMethods(AuthOptions{
+	methods, _ := authMethods(AuthOptions{
 		IdentityFiles: []string{},
 		Password:      func() (string, error) { return "s3cret", nil },
 	}, &passwordUsed)

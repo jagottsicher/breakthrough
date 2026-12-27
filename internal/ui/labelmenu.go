@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 
+	"github.com/rivo/tview"
+
 	"github.com/jagottsicher/breakthrough/internal/activitylog"
 	"github.com/jagottsicher/breakthrough/internal/config"
 	"github.com/jagottsicher/breakthrough/internal/filelabels"
@@ -57,7 +59,7 @@ func labelMenuRows(theme config.ResolvedTheme, settings config.Settings) []label
 	rows := make([]labelMenuRow, 0, filelabels.MaxLabelID+1)
 	rows = append(rows, labelMenuRow{0, " 0   no label"})
 	for id := 1; id <= filelabels.MaxLabelID; id++ {
-		rows = append(rows, labelMenuRow{id, fmt.Sprintf("%s %s", labelSwatch(theme, id), settings.LabelName(id))})
+		rows = append(rows, labelMenuRow{id, fmt.Sprintf("%s %s", labelSwatch(theme, id), tview.Escape(settings.LabelName(id)))})
 	}
 	return rows
 }
@@ -260,5 +262,5 @@ func labelStatusBarText(p *Panel, theme config.ResolvedTheme, settings config.Se
 	if id == 0 {
 		return "", false
 	}
-	return fmt.Sprintf("%s %s", labelSwatch(theme, id), settings.LabelName(id)), true
+	return fmt.Sprintf("%s %s", labelSwatch(theme, id), tview.Escape(settings.LabelName(id))), true
 }

@@ -237,7 +237,7 @@ func (pb *propertiesBuilder) newline() {
 // overlay's line-builder (infoField itself is kept for hashLines, which
 // has no spans to track).
 func (pb *propertiesBuilder) field(label, value string) {
-	pb.text(infoField(label, value))
+	pb.text(infoField(label, tview.Escape(value)))
 }
 
 // focusTag returns the style tag/reset pair a span for field should use:
@@ -267,7 +267,7 @@ func (pb *propertiesBuilder) editableField(label, value string, field, focused p
 	tag, reset := pb.focusTag(field, focused)
 	pb.tag(tag)
 	start := pb.col
-	pb.text(value)
+	pb.text(tview.Escape(value))
 	end := pb.col
 	pb.tag(reset)
 	pb.spans = append(pb.spans, propertySpan{row: pb.row, startCol: start, endCol: end, field: field})
@@ -647,6 +647,13 @@ func (r *Root) loadPropertiesTarget() error {
 	if err != nil {
 		return err
 	}
+	if info.IsSymlink {
+		// Chmod follows the link, so show and edit the target's permissions
+		// rather than the link's own meaningless 0777.
+		if fi, err := os.Stat(r.target); err == nil {
+			info.Mode = os.ModeSymlink | fsops.KeepSpecialBits(fi.Mode().Perm(), fi.Mode())
+		}
+	}
 
 	r.cancelHashComputationOperation() // a previous target's own hash computation, if still running, is now stale
 	r.properties.Target = r.target
@@ -902,7 +909,7 @@ func (r *Root) savePropertiesEdit() {
 		}
 	}
 	if firstErr == nil && r.stagedMode != r.properties.Stat.Mode.Perm() {
-		if err := fsops.Chmod(target, r.stagedMode); err != nil {
+		if err := fsops.Chmod(target, fsops.KeepSpecialBits(r.stagedMode, r.properties.Stat.Mode)); err != nil {
 			r.activity.Logger.Error(activitylog.CategoryPermissions, fmt.Sprintf("chmod %q: %v", target, err))
 			firstErr = err
 		} else {

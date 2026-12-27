@@ -3,8 +3,10 @@ package ui
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/jagottsicher/breakthrough/internal/config"
+	"github.com/jagottsicher/breakthrough/internal/remotefs"
 	"github.com/jagottsicher/breakthrough/internal/session"
 )
 
@@ -108,7 +110,9 @@ func (r *Root) closeTab(i int) {
 		return
 	}
 
+	closed := r.tabs[i]
 	r.tabs = append(r.tabs[:i], r.tabs[i+1:]...)
+	r.releaseTab(closed)
 
 	// Every index above the closed one just shifted down, which the split
 	// panes hold copies of — fix them up (or end the split, if one of its
@@ -127,6 +131,40 @@ func (r *Root) closeTab(i int) {
 	}
 	r.activeTab = -1 // force switchToTab to do a real switch even to the same index
 	r.switchToTab(active)
+}
+
+// releaseTab ends what a tab just closed still had going: its search, and
+// its remote connection unless the clipboard or a running transfer still
+// needs it.
+func (r *Root) releaseTab(closed *Panel) {
+	if r.searchPanel == closed {
+		r.cancelSearch()
+		r.searchPanel = nil
+	}
+	if closed.remote != nil && !r.remoteClientInUse(closed.remote) {
+		_ = closed.remote.Close()
+	}
+}
+
+// remoteClientInUse reports whether client is still needed outside the
+// panel it was opened for. Archive jobs and downloads don't record which
+// connection they use, so any running one counts.
+func (r *Root) remoteClientInUse(client remotefs.Client) bool {
+	if r.compress.Job != nil || r.archiveDownloadCancel != nil {
+		return true
+	}
+	if len(r.clipboard) > 0 && r.clipboardSourceClient == client {
+		return true
+	}
+	if job := r.pasteJob; job != nil && (job.srcClient == client || job.destClient == client) {
+		return true
+	}
+	for _, queued := range r.pasteQueue {
+		if queued.srcClient == client || queued.destClient == client {
+			return true
+		}
+	}
+	return false
 }
 
 // switchToTab makes tab i the visible one.
@@ -265,6 +303,12 @@ func (r *Root) reloadAllTabs() {
 func (r *Root) tabPaths() []string {
 	paths := make([]string, 0, len(r.tabs))
 	for _, p := range r.tabs {
+		if p.remote != nil {
+			// A path on another machine. The next run starts without that
+			// connection and would open whatever is at that path locally.
+			paths = append(paths, r.localStartPath())
+			continue
+		}
 		paths = append(paths, p.path)
 	}
 	return paths
@@ -455,9 +499,15 @@ func (r *Root) newTabStartPath() string {
 	if r.panel.remote == nil {
 		return r.panel.path
 	}
-	if r.startDir != "" {
-		if _, err := os.Stat(r.startDir); err == nil {
-			return r.startDir
+	return r.localStartPath()
+}
+
+// localStartPath is the local directory standing in for a remote one: the
+// one breakthrough was started in, or home if that is gone.
+func (r *Root) localStartPath() string {
+	if dir, err := filepath.Abs(r.startDir); err == nil && r.startDir != "" {
+		if _, err := os.Stat(dir); err == nil {
+			return dir
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {

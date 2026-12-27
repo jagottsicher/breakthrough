@@ -2,7 +2,7 @@ package search
 
 // Engine selects the filename-search backend (see Request.Engine) —
 // meaningless once Content is anything but ContentNone, since content
-// search always goes through grep/zgrep/zipgrep directly rather than
+// search always goes through grep rather than
 // filtering an Engine's own filename results first (see Request's own
 // doc comment on why the two aren't combined).
 type Engine int
@@ -25,8 +25,7 @@ const (
 
 // Request describes one search to run (see Run). Pattern is matched
 // against either file names (Content == ContentNone, via Engine — find
-// or locate) or file content (any other Content value, via grep/zgrep/
-// zipgrep).
+// or locate) or file content (any other Content value, via grep).
 //
 // NamePattern/NameMode additionally restrict a *content* search
 // (Content != ContentNone) to files matching a name pattern first,
@@ -78,7 +77,8 @@ const (
 // LocateArgs/GrepArgs) — true switches all of them to case-sensitive
 // matching instead.
 //
-// NonRecursive/FollowSymlinks only apply to EngineFind (MC's own "Find
+// NonRecursive/FollowSymlinks only apply to a live walk — EngineFind,
+// or a content search without NamePattern (MC's own "Find
 // recursively"/"Follow symlinks" checkboxes — see FindArgs); meaningless
 // for EngineLocate, whose own index has no live traversal to shape this
 // way. NonRecursive is named for the opposite of find's own actual
@@ -88,7 +88,7 @@ const (
 //
 // WholeWords/FirstHit only apply once Content is anything but
 // ContentNone (MC's own "Whole words"/"First hit" checkboxes — see
-// GrepArgs/ZgrepArgs/ZipgrepArgs): match whole words only, and stop
+// GrepArgs): match whole words only, and stop
 // after the first match per file, respectively.
 //
 // IncludeArchives additionally searches inside every zip/tar(.gz/.bz2/
@@ -116,19 +116,14 @@ const (
 // its own to report progress on at all.
 //
 // IncludeCompressed additionally searches the decompressed content of
-// every .gz/.bz2/.xz/.zip file found under Scope, via the matching
-// grep wrapper (zgrep/bzgrep/xzgrep/zipgrep — see internal/search's own
-// compressed.go), and every tar/tar.gz/tar.bz2/tar.xz archive's own
-// member files (see archivecontent.go — none of zgrep/bzgrep/xzgrep can
-// meaningfully search a tar *container* directly, so this decompresses
-// each one once and greps its members individually instead); meaningless
-// when Content isn't ContentGrep.
+// every .gz/.bz2/.xz file found under Scope, and of every member inside
+// a zip or tar/tar.gz/tar.bz2/tar.xz archive (see contentsearch.go);
+// meaningless when Content isn't ContentGrep.
 //
 // With NamePattern also set (Filename filled in alongside Content —
-// see runContentSearch's own early branch), this instead narrows every
+// see runContentSearch's own first branch), this instead narrows every
 // zip/tar-family archive's own members to just the ones whose name
-// also matches NamePattern before searching their content (see
-// startArchiveContentSearchNarrowed) — matching Include Archives' own
+// also matches NamePattern before searching their content — matching Include Archives' own
 // member-name matching (see IncludeArchives), just feeding into a
 // content search instead of a filename-only one. A lone .gz/.bz2/.xz
 // has no members of its own to narrow this way in either case, so it's

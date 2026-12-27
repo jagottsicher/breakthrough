@@ -112,13 +112,8 @@ type compressJob struct {
 
 	// opID is this job's own internal/operations.Tracker entry — set
 	// once, right after r.operations.Start in reallyStartCompressJob/
-	// reallyStartCompressGoFunc, closed out by finishCompressJob. No
-	// separate cancel-path handling needed, unlike pasteJob's own opID
-	// (see finishPasteOperation's own doc comment): cancelCompressJob/
-	// cancelCompressKeepQueue both just cancel job.ctx and let the
-	// already-running goroutine's own completion still reach
-	// finishCompressJob — the same reason finishRsyncJob never needed
-	// it either.
+	// reallyStartCompressGoFunc, closed out by finishCompressJob, or
+	// by cancelCompressKeepQueue if a queued run takes over at once.
 	opID uint64
 }
 
@@ -138,6 +133,11 @@ type compressRequest struct {
 	// external tool, unlike every other stage this file drives.
 	command string
 	goFunc  func(ctx context.Context) error
+
+	// workDir is the directory command runs in: the one its relative
+	// names were taken from, whatever the panel shows by the time a
+	// queued request finally starts.
+	workDir string
 
 	errContext     string
 	verb           string
@@ -174,20 +174,18 @@ func (r *Root) reallyStartCompressJob(req compressRequest) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(req.command)...)
+	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(withoutJobControl+req.command)...)
 	// See this file's own package doc comment for why this is needed at
 	// all — a real, reported bug, not a defensive guess.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	killWholeGroupOnCancel(cmd)
 	// Only ever a real local directory: a subprocess-backed stage is
 	// always the actual zip/tar/... invocation, which only ever runs
 	// against locally-staged files even once either endpoint is remote
 	// (see runCompressToRemote/extractCurrentArchiveToRemote's own doc
 	// comments in compress.go for the download-stage/upload-stage split
-	// that makes that true) — this mirrors runShellCommandFullScreen's
-	// own identical, unconditional cmd.Dir.
-	if r.panel.remote == nil {
-		cmd.Dir = r.panel.path
-	}
+	// that makes that true).
+	cmd.Dir = req.workDir
 
 	// A plain buffer, not a pty: nothing here needs to watch this
 	// output live (see this file's own package doc comment) — only
@@ -214,7 +212,7 @@ func (r *Root) reallyStartCompressJob(req compressRequest) {
 		return
 	}
 
-	r.safeGo(req.errContext+" job", func() { r.finishCompressJob(job, nil) }, func() {
+	r.safeGo(req.errContext+" job", func() { r.finishCompressJob(job, errJobPanicked) }, func() {
 		waitErr := cmd.Wait()
 		var finishErr error
 		if waitErr != nil {
@@ -222,7 +220,7 @@ func (r *Root) reallyStartCompressJob(req compressRequest) {
 		}
 		r.app.QueueUpdateDraw(func() { r.finishCompressJob(job, finishErr) })
 	})
-	r.safeGo(req.errContext+" animation", func() { r.finishCompressJob(job, nil) }, func() {
+	r.safeGo(req.errContext+" animation", func() { r.finishCompressJob(job, errJobPanicked) }, func() {
 		r.animateCompressProgress(job)
 	})
 
@@ -255,7 +253,7 @@ func (r *Root) reallyStartCompressGoFunc(req compressRequest) {
 	job.opID = r.operations.Start(string(activitylog.CategoryArchive), req.label, req.destDir)
 	r.compress.Job = job
 
-	r.safeGo(req.errContext+" job", func() { r.finishCompressJob(job, nil) }, func() {
+	r.safeGo(req.errContext+" job", func() { r.finishCompressJob(job, errJobPanicked) }, func() {
 		err := req.goFunc(ctx)
 		var finishErr error
 		if err != nil {
@@ -263,7 +261,7 @@ func (r *Root) reallyStartCompressGoFunc(req compressRequest) {
 		}
 		r.app.QueueUpdateDraw(func() { r.finishCompressJob(job, finishErr) })
 	})
-	r.safeGo(req.errContext+" animation", func() { r.finishCompressJob(job, nil) }, func() {
+	r.safeGo(req.errContext+" animation", func() { r.finishCompressJob(job, errJobPanicked) }, func() {
 		r.animateCompressProgress(job)
 	})
 
@@ -290,12 +288,14 @@ func (r *Root) finishCompressJob(job *compressJob, err error) {
 	switch {
 	case err != nil && !wasCancelled:
 		r.activity.Logger.Error(activitylog.CategoryArchive, fmt.Sprintf("%s %s: %v", compressPastTenseVerb(job.verb), job.label, err))
-		r.showError(err)
+		r.showBackgroundError(err)
 	case !wasCancelled:
 		r.activity.Logger.Action(activitylog.CategoryArchive, fmt.Sprintf("%s %s", compressPastTenseVerb(job.verb), job.label))
 		r.forEachTab(func(p *Panel) {
 			if p.path == job.destDir {
-				r.showError(p.load(p.path))
+				if err := p.load(p.path); err != nil {
+					r.showBackgroundError(err)
+				}
 			}
 		})
 		if job.deleteOriginal != "" {
@@ -355,15 +355,22 @@ func (r *Root) cancelCompressKeepQueue() {
 	if r.compress.Job == nil {
 		return
 	}
-	r.compress.Job.cancel()
+	job := r.compress.Job
+	job.cancel()
+	if len(r.compress.Queue) == 0 {
+		return // finishCompressJob closes it out once the process is gone
+	}
+	// See cancelRsyncKeepQueue: the next run replaces this job right away.
+	r.operations.Finish(job.opID, operations.OutcomeCancelled, 0, 0, 0, nil)
+	r.compress.Job = nil
 	r.advanceCompressQueue()
 }
 
 // advanceCompressQueue starts the next queued Compress/Extract, if any
 // — the same shape advanceRsyncQueue already has.
 func (r *Root) advanceCompressQueue() {
-	if len(r.compress.Queue) == 0 {
-		return
+	if r.compress.Job != nil || len(r.compress.Queue) == 0 {
+		return // Job != nil: the finished job's own onSuccess already started its next stage
 	}
 	next := r.compress.Queue[0]
 	r.compress.Queue = r.compress.Queue[1:]

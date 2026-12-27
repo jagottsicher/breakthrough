@@ -117,7 +117,7 @@ func (r *Root) openConnectDialog(prefill remotefs.Connection, mode connectDialog
 	y := (screenHeight - height) / 2
 	r.connect.Layout.SetRect(x, y, width, height)
 	r.renderConnectTitleBar(width)
-	r.showOverlay(connectDialogPage, r.connect.Layout)
+	r.showOverlayWithRestore(connectDialogPage, r.connect.Layout, r.restoreConnectDialog)
 }
 
 // renderConnectTitleBar sets connect.TitleBar's own text to "New SFTP
@@ -519,7 +519,7 @@ func (r *Root) resetConnectAnywayState() {
 
 func (r *Root) setConnectStatus(text string, color tcell.Color) {
 	r.connect.Status.SetTextColor(color)
-	r.connect.Status.SetText(text)
+	r.connect.Status.SetText(tview.Escape(text))
 }
 
 func (r *Root) cancelConnect() {
@@ -606,7 +606,13 @@ func (r *Root) runConnectOK() {
 	identifier, tags := r.connectFormIdentifierAndTags()
 	conn := remotefs.Connection{Host: host, Port: port, User: user, Identifier: identifier, Tags: tags}
 
-	if err := remotefs.SaveConnection(conn); err != nil {
+	// Only edit mode showed the user this entry's own Identifier/Tags, so
+	// only there does leaving them empty mean "remove them".
+	save := remotefs.SaveConnection
+	if r.connect.Mode == connectDialogModeEdit {
+		save = remotefs.EditConnection
+	}
+	if err := save(conn); err != nil {
 		r.setConnectStatus(err.Error(), r.theme.CriticalText)
 		return
 	}
@@ -660,18 +666,31 @@ func (r *Root) runConnect() {
 	panel := r.panel
 	r.safeGo("connect", onPanic, func() {
 		client, err := dialFunc(ctx, remotefs.DialOptions{
-			Connection:              conn,
-			Auth:                    remotefs.AuthOptions{AgentSocket: os.Getenv("SSH_AUTH_SOCK"), Password: passwordPrompt},
-			HostKeyPrompt:           r.askHostKeyTrust,
+			Connection: conn,
+			Auth:       remotefs.AuthOptions{AgentSocket: os.Getenv("SSH_AUTH_SOCK"), Password: passwordPrompt},
+			HostKeyPrompt: func(hostname, keyType, fingerprint string) (bool, error) {
+				return r.askHostKeyTrust(ctx, hostname, keyType, fingerprint)
+			},
 			SkipHostKeyVerification: skipHostKeyVerification,
 		})
 		r.app.QueueUpdateDraw(func() {
-			if ctx.Err() != nil {
-				return
-			}
-			r.finishConnect(panel, conn, client, err)
+			r.applyConnectResult(ctx, panel, conn, client, err)
 		})
 	})
+}
+
+// applyConnectResult hands dialFunc's outcome to finishConnect, unless
+// the attempt has been cancelled or replaced in the meantime. Dial may
+// have succeeded just before that — nobody will ever use that client, so
+// it has to be closed here or the SSH session would stay open unseen.
+func (r *Root) applyConnectResult(ctx context.Context, panel *Panel, conn remotefs.Connection, client remotefs.Client, err error) {
+	if ctx.Err() != nil {
+		if err == nil {
+			_ = client.Close()
+		}
+		return
+	}
+	r.finishConnect(panel, conn, client, err)
 }
 
 // animateConnectProgress advances connect.AnimFrame every
@@ -742,7 +761,7 @@ func (r *Root) finishConnect(panel *Panel, conn remotefs.Connection, client remo
 	// reads exactly this back off the active panel's own remoteConn.
 	conn.AuthMethod = client.AuthMethod()
 
-	_ = remotefs.RecordAttempt(conn, false)
+	historyErr := remotefs.RecordAttempt(conn, false)
 	r.activity.Logger.Action(activitylog.CategoryRemote, fmt.Sprintf("connected to %s", conn.Label()))
 
 	if !r.hasTab(panel) {
@@ -755,6 +774,10 @@ func (r *Root) finishConnect(panel *Panel, conn remotefs.Connection, client remo
 	r.hideOverlay()
 	if err := panel.connectRemote(client, conn); err != nil {
 		r.showError(err)
+		return
+	}
+	if historyErr != nil {
+		r.showError(fmt.Errorf("connected, but not saved to the connection history: %w", historyErr))
 	}
 }
 

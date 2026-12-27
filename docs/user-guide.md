@@ -25,6 +25,7 @@ material, always matching the version you are actually running.
 - [Rsync](#rsync)
 - [Toolbox](#toolbox)
 - [Tool windows](#tool-windows)
+- [Undertow](#undertow)
 - [Mounts](#mounts)
 - [Services](#services)
 - [Firewall](#firewall)
@@ -72,9 +73,9 @@ dialog open.
 | `V` | Paste, following symlinks | `a` | Select all | `*` | Invert selection |
 | `+`/`-` | Select/deselect by pattern | `B` | Batch rename | `S` | Sed Replace |
 | `G` | Go to the last row | `q` | Quit | `h` | Compute hashes |
-| `k` | Directory size | `M` | Image metadata | `?` | This help |
+| `k` | Directory size | `M` | File metadata | `?` | This help |
 | `:` | Bash command line | `C` | Compare | `R` | Rsync |
-| `T` | [Terminal switcher](#terminals) | | | | |
+| `T` | [Terminal switcher](#terminals) | `L` | [Log Holepunch](#log-holepunch-screen-jl) | | |
 
 A capital letter is the bigger sibling of its own lowercase one
 wherever both exist: `d` is reversible (the Trash), `D` asks first and
@@ -96,19 +97,19 @@ letter correctly is once an overlay has focus.
 
 **Chords** cover the rarer, related actions — one letter, then within
 about four seconds one more (`chord_timeout_ms` under Options, Behavior's
-own Miscellaneous subsection, `4000` by default). The status bar shows a
-small countdown (`g▆`, shrinking) while one is pending, and the button
-bar becomes that chord's own legend:
+own Miscellaneous subsection, `4000` by default). While one is pending,
+the button bar becomes that chord's own legend, led by a small,
+shrinking countdown (`▆g…`):
 
 | Chord | Members |
 |---|---|
-| `g` — go to | `gg` top · `gh` home · `gu` up · `gp` back · `gn` forward · `gr` `/` (filesystem root) · `gb` Trashbin · `gc` Connect… (see [Remote connections (SFTP)](#remote-connections-sftp)) · `gs` Direct SSH shell… (see [Terminals vs. "gs"](#terminals-vs-gs)) · `gT` [Terminal switcher](#terminals) · `gm` [Messages](#notifications) · `ge` [Email](#email) · `g:` Bash command line (same as plain `:`) |
+| `g` — go to | `gg` top · `gh` home · `gu` up · `gp` back · `gn` forward · `gr` `/` (filesystem root) · `gb` Trashbin · `gc` Connect… (see [Remote connections (SFTP)](#remote-connections-sftp)) · `gs` Direct SSH shell… (see [Terminals vs. "gs"](#terminals-vs-gs)) · `gT` [Terminal switcher](#terminals) · `gm` [Messages](#notifications) · `ge` [Email](#email) · `g:` Bash command line (same as plain `:`) · `gC` [AI Consigliere](#ai-consigliere) |
 | `p` — permissions | `pm` chmod · `po` chown |
 | `m` — menu | `mm` [context menu](#the-context-menu) (what a bare `m` always opened before this chord existed) · `mf` New file · `md` New dir · `mw` [Open with…](#open-with) · `mt` `tail -f` · `ma` Select all · `mA` Deselect all · `mc` Clear clipboard · `mV` Cancel Paste (same as `Ctrl+C` while one is running, does nothing otherwise) · `mR` Cancel Rsync (asks: current job only, or current plus its own queue) · `mC` Cancel Compress/Extract (same question) — `mR`/`mC` never touch each other or Paste |
-| `z` — display | `zs` size format · `zt` time format · `zi` Nerd Font icons (needs a terminal font that actually has them — off by default) · `zl` label (opens a quick picker to set/clear one of 9 colors on the focused row, or every checked row at once — the one member here that mutates state rather than just toggling a display) · `zo` split orientation · `zw` swap panes · `zr` reload |
+| `z` — display | `zN`/`zS`/`zT` sort by name/size/time (again reverses) · `zf` filter (same as `/`) · `zs` size format · `zt` time format · `zi` Nerd Font icons (needs a terminal font that actually has them — off by default) · `zl` label (opens a quick picker to set/clear one of 9 colors on the focused row, or every checked row at once — the one member here that mutates state rather than just toggling a display) · `zo` split orientation · `zw` swap panes · `zr` reload |
 | `o` — options | `oo` Options screen · `om` Mouse reporting on/off |
 | `y` — yank | reserved for a future system-clipboard feature (copy path/name); each member says so rather than doing nothing |
-| `j` — tools | `jc` [Compress…](#compress) · `je` [Extract](#extract) · `jE` Extract, del org · `jm` [Mounts](#mounts) screen (what's mounted right now) · `ju` [Services](#services) screen (systemd service units, read-only) · `jn` [Toolbox](#toolbox): Network Tools screen · `jf` [Firewall](#firewall) screen (this host's own actual rules) · `jh` Toolbox: Hardware Tools screen · `jl` [Action Log](#action-log-screen-jl) screen · `jL` [Log Holepunch](#log-holepunch-screen-jl) screen (reads other log files in the current directory) |
+| `j` — tools | `jc` [Compress…](#compress) · `je` [Extract](#extract) · `jE` Extract, del org · `jg` [Git Breach](#git-breach) · `jC` [Compare](#compare) (same as plain `C`) · `jm` [Mounts](#mounts) screen (what's mounted right now) · `ju` [Services](#services) screen (systemd service units, read-only) · `jn` [Toolbox](#toolbox): Network Tools screen · `jf` [Firewall](#firewall) screen (this host's own actual rules) · `jh` Toolbox: Hardware Tools screen · `jl` [Action Log](#action-log-screen-jl) screen · `jL` [Log Holepunch](#log-holepunch-screen-jl) screen (reads other log files in the current directory, same as plain `L`) · `js` [Sessions](#sessions) screen · `jk` [SSH Keys](#ssh-keys) screen · `jt` [Undertow](#undertow) screen (running and finished background jobs) |
 
 `Escape` cancels a pending chord, and so does any key that isn't one of
 its members — which says so, the same as an unrecognized second key
@@ -140,8 +141,8 @@ one" paragraph for what the bar shows instead.
 for your terminal or window manager to use however it likes. A handful
 of Ctrl-letter shortcuts remain, documented section by section below,
 for the few things this layer doesn't reach on its own (Quit, Cancel,
-Options, the mouse-reporting toggle, ...) — everything else has exactly
-one keyboard path, the plain letter above.
+walking through the open tab switcher, ...). Options and the
+mouse-reporting toggle are `oo` and `om`.
 
 ---
 
@@ -366,7 +367,8 @@ doesn't change width as you navigate. In the switcher, `Enter` or
 they are, and the last row opens a new tab. Each row also carries a `◫`
 button ([split view](#split-view)) and, except the first tab, a `✕`.
 
-The first tab can't be closed — `Ctrl`+`Q` is how you leave.
+The last remaining tab can't be closed — `q` or `Ctrl`+`Q` is how you
+leave.
 
 Your tabs are saved when you quit, but a bare `breakthrough` opens in
 the current directory by default rather than reopening them — set
@@ -387,7 +389,7 @@ them.
 | `z` then `o` | flip between side-by-side and stacked |
 | `Tab` | move to the other pane |
 | click | move to the pane you clicked |
-| `S` | swap the panes — left and right trade places |
+| `z` then `w` | swap the panes — left and right trade places |
 
 **Choosing the second pane.** `s` on its own picks for you, in this
 order: the tab you last split with, then the next tab along, and — if
@@ -674,6 +676,7 @@ or the context menu's **Multiply**.
 Creates one or more copies of the current selection right beside it.
 An ordinary Copy underneath — a directory works just as well as a
 plain file — never a Move; the originals are always left in place.
+Refused in a remote tab and inside an archive.
 
 **Guided, not combined**: a **Strategy** dropdown at the top picks
 **Numbered**, **Fixed suffix text**, or **Date/time**, and only that
@@ -714,9 +717,8 @@ one of them. **Cancel** and **Duplicate** sit bottom-left/bottom-right,
 the same as every other confirm/cancel pair in this app (Properties,
 Search, chmod, ...).
 
-**Self-adapting defaults** — the one setting group in this whole app
-that works this way, per explicit design: whatever is chosen here
-becomes the new default shown next time, under Options → Duplicate
+**Self-adapting defaults** — whatever is chosen here becomes the new
+default shown next time, under Options → Duplicate
 (see [Settings reference](#settings-reference)). This only
 happens once **Duplicate** is actually pressed; editing a field and
 then **Cancel** never touches the sticky default at all.
@@ -772,8 +774,8 @@ run for a file that only exists on the other end.
 `j` then `c`, or the context menu's **Compress…**. Archives the current
 selection — one file, several files, or a whole directory — into a new
 file right beside it, through a real external tool (never a
-reimplementation of any compression algorithm): `zip`, `tar`, and
-`gzip`/`bzip2`/`xz`/`zstd` for the compressed tar variants.
+reimplementation of any compression algorithm): `zip`, `tar`,
+`gzip`/`bzip2`/`xz`/`zstd` for the compressed tar variants, and `7z`.
 
 | Field | Meaning |
 |---|---|
@@ -846,6 +848,10 @@ The destination depends on whether a split is currently active:
 |---|---|
 | Off | The archive's own directory ("extract here") |
 | On | The other pane's own current directory — the same default [Rsync](#rsync)/[Compare](#compare) already use once a split exists |
+
+If a file or folder that the archive would create at its top level
+already exists in a local destination, Extract asks before overwriting
+it.
 
 `jE`/"Extract, del org" additionally moves the original archive
 to the Trash, but only once extraction has actually succeeded. If that
@@ -1122,11 +1128,13 @@ hand — never reimplements any of rsync's own transfer logic, the same
   the file's own parent directory (still with the trailing `/`); turning
   it back off restores the exact file the dialog originally opened on,
   not just that directory with the slash removed again.
-- **Archive mode** (`-a`, on by default), **Compress** (`-z`),
-  **Delete extraneous files from destination** (`--delete`, off by
-  default — the one flag here that can permanently remove files that
-  no longer exist in Source), and **Dry run** (`-n`, report what would
-  happen, change nothing) are each their own toggle row.
+- **Archive mode** (`-a`), **Compress** (`-z`), **Delete extraneous
+  files from destination** (`--delete`), and **Dry run** (`-n`, report
+  what would happen, change nothing) are each their own toggle row.
+  They, and the "contents" switch above, start out the way the last run
+  left them (at first: only Archive mode on) — except `--delete`. It is
+  the one flag here that permanently removes files, namely those that no
+  longer exist in Source, so it always starts switched off.
 - **Exclude** takes one or more comma-separated patterns
   (`--exclude=PATTERN`, one per entry). **Extra flags** is a free-text
   escape hatch for anything else real rsync understands — spliced into
@@ -1137,7 +1145,9 @@ hand — never reimplements any of rsync's own transfer logic, the same
 A live preview line always shows the exact command that would actually
 run, updated on every keystroke and every toggle — `--delete` in its
 own warning color the moment it's on, so it never blends into the rest
-of the line unnoticed.
+of the line unnoticed. Starting a run with `--delete` on asks for
+confirmation first, with Cancel preselected, unless **Dry run** is on
+too. The same goes for a `--delete` typed into Extra flags.
 
 ### Running it
 
@@ -1162,7 +1172,7 @@ progress in the status bar, parsed straight from rsync's own
 whichever way you run it). Only one background rsync runs at a time; a
 second one asked for while one is still going queues behind it, the
 same way a second Paste already queues behind one still copying.
-`Ctrl+C`/`Ctrl+Delete` asks to cancel a running background rsync — and
+`Ctrl+C` asks to cancel a running background rsync — and
 a running Compress/Extract, if one happens to be active too, both in
 the same confirmation — independently of whatever a concurrently
 running Paste's own `Ctrl+C` pause dialog (see [Copy, Cut and
@@ -1205,13 +1215,23 @@ its own dedicated entry point:
   and SCSI devices (`lsscsi`).
 
 `Up`/`Down` move between entries, `Enter` (or a click) runs the one
-selected. An entry that needs further input — a host for Ping, a URL
-for `curl`, a database and key for `getent`, and so on — asks for it
-first in a small field floated on top of the screen; leaving it empty
-and pressing `Escape` cancels without running anything. Whatever you
-type for one of these is split on whitespace and appended to the
-command as-is, so `curl`'s own prompt happily accepts extra flags
-(`-I https://example.com`), not just a bare URL.
+selected. Ping, `getent`, `nslookup`, and the Logviewer ask for one
+argument first, in a small field floated on top of the screen; what you
+type there is split on whitespace and appended to the command. `Escape`
+cancels without running anything.
+
+`curl`, Nmap, `dig`, `wget`, and netcat open a small form with named
+fields instead, above a live preview of the exact command line:
+
+| Tool | Fields |
+|---|---|
+| `curl` | URL, Method, Header, Follow redirects, Output |
+| Nmap scan | Target, Scan type, Ports, Timing template |
+| `dig` | Domain, Record type, Server |
+| `wget` | URL, Output path, Resume |
+| netcat (`nc`) | Host, Port, Mode, UDP |
+
+`Tab`/`Shift+Tab` move through the fields and buttons.
 
 Every tool's output opens in its own tool window (see [Tool
 windows](#tool-windows) below), floating on top of the Toolbox screen
@@ -1255,6 +1275,26 @@ closes itself, so its last output stays readable until you close it
 yourself — a genuine failure or a stop still says so, right in the
 window's own content area, but a clean exit says nothing further: the
 output already speaks for itself.
+
+## Undertow
+
+`j` then `t`. A live list of every Paste (Copy/Cut), backgrounded Rsync,
+Compress/Extract, and hash computation that is running or recently
+finished. The Status column says "running" or "paused" while a job is
+live, and "succeeded", "partial", "failed", or "cancelled" afterwards,
+with a short result summary beside it.
+
+| Key | Action |
+|---|---|
+| `↑` / `↓` | move between jobs |
+| `c` | cancel the selected job, after asking (Paste, Rsync, and Compress/Extract); the queue behind it goes on |
+| `p` | pause or resume the selected job (Paste only) |
+| `r` | re-read the list; it also updates on its own |
+| `Escape` | close |
+
+Finished jobs stay listed after a restart, as a summary without the
+individual files. A job still running when breakthrough exits is not
+listed any more.
 
 ## Mounts
 
@@ -1334,6 +1374,11 @@ Proto, Port, Source, Destination, Interface, and Note.
   its own section can never actually fire — it's shown dimmed, with a
   "shadowed by #N (...)" note explaining which earlier rule makes it
   unreachable and what that rule itself does.
+- **Note** also says what limits a rule beyond the other columns: IPv6
+  only, only certain connection states, or further conditions this app
+  shows verbatim but doesn't evaluate. Such a rule is never taken as
+  covering another one. The actions **Log** and **Other** mark rules that
+  decide nothing by themselves.
 
 `Up`/`Down` move between rules, `r` re-reads the live rules, `a` opens
 the Add-rule form, `t` opens the Simulate form (see below), `Escape`
@@ -1346,16 +1391,27 @@ Destination, and Interface, never raw firewall syntax typed by hand.
 Submitting it shows the exact `ufw`/`iptables` command it would run for
 confirmation, then applies it via `sudo` through a real, attached
 terminal — the same reasoning breakthrough runs everywhere else that
-might need to answer sudo's own interactive password prompt. A rule
-that could plausibly affect an already-established SSH session (naming
-port 22, or leaving the port unrestricted) arms an automatic 30-second
-rollback: unless you explicitly choose "Keep this rule" in time, the
-rule is reverted on its own, so a mistake can't lock you out for good.
+might need to answer sudo's own interactive password prompt.
+
+If breakthrough itself is running over SSH, a Deny or Reject rule that
+could affect SSH (TCP or any protocol, on port 22, on the port your
+session uses, or with no port given) reverts itself after 30 seconds
+unless you explicitly choose "Keep this rule" in time, so a mistake can't
+lock you out for good. The revert is a separate root process, started
+before the rule takes effect: it needs no second password, and it still
+happens if the rule cuts your session off or you quit breakthrough. If
+`ufw` replaced an existing rule, that one comes back. While a rule is
+waiting to be kept or reverted, another one for the same traffic is
+refused. There is no rollback on a local console, or for an Allow rule.
 
 **Simulate a request** (`t`): a form for Direction, Protocol, Port,
 Source, Destination, and Interface describing a hypothetical request —
 reports which rule, if any, actually decides it, in the same evaluation
-order the table above already shows. Purely an evaluation over the
+order the table above already shows. The request counts as a new
+connection, over IPv4 unless you give an IPv6 address. If an earlier rule
+might decide it first — because it covers only part of the request, or
+has a condition this app can't evaluate — the answer names that rule and
+says so, instead of claiming a definite result. Purely an evaluation over the
 rules already read for this screen; no packet is ever sent, and no
 command is ever built or run, so it works for every backend, including
 nftables (unlike Add a rule, which nftables refuses outright). Shows
@@ -1562,7 +1618,7 @@ of this yet.
 | `a` | (Stash) Apply the entry under the cursor (never pops it) |
 | `p` | (Stash) Pop the entry under the cursor — apply and drop in one step; a conflicting pop keeps the stash anyway and lands you in the conflict view |
 | `d` | (Stash) Drop the entry under the cursor, after confirming |
-| `c` | Commit whatever is currently staged, after typing a message |
+| `c` | Commit whatever is currently staged, after typing a message — in the background, so a long pre-commit hook doesn't block the screen |
 | `r` | Re-read status/branches/commits/stash |
 | `C` | Continue whatever operation Status's own fourth line names — does nothing without one in progress |
 | `A` | Abort whatever operation is in progress, after confirming |
@@ -1583,6 +1639,12 @@ Selecting a Files/Commits/Stash row you haven't viewed yet this
 session starts its diff fresh at the top; returning to one you have —
 even after visiting several others — picks back up exactly where you
 left its scroll, for the whole breakthrough session.
+
+Commits, checkouts, merges, stashes and other actions that can take a
+while run in the background, one at a time; Status shows which one is
+running. Starting another one meanwhile offers to cancel it, and it is
+stopped after ten minutes at the latest. Quitting asks first while one is
+still running.
 
 Local only: there's no command-execution channel to run git against a
 remote session, so `jg` refuses visibly on a remote-connected panel or
@@ -1671,14 +1733,19 @@ bar](#status-bar)) once a mailbox resolves, in this order:
    in its `new/` folder. Never guessed from a common location like
    `~/Mail` on its own — Maildir has several genuinely ambiguous
    candidate locations, so this one is opt-in only, empty by default.
-2. Options → Mail → "Mbox path (override)" — an explicit classic Unix
+2. Options → Mail → "IMAP host" — the unread count of a mailbox on that
+   server, `INBOX` unless "IMAP mailbox" names another. It is polled in
+   the background every two minutes, from the next start of breakthrough
+   on. The password comes from `~/.netrc`, under the same host name;
+   breakthrough never stores it.
+3. Options → Mail → "Mbox path (override)" — an explicit classic Unix
    mailbox file (`From `-separated messages, one flat file — the
    format `mail`/`mailx` themselves read and write). `N` counts every
    message whose `Status:` header — if it has one at all — doesn't
    contain `R`: a message with no header, and a message already marked
    `Status: O` ("old" — seen at least once, even if never actually
    opened) both count as unread; only `Status: R`/`RO` (read) doesn't.
-3. If neither is set: the current user's own system mailbox,
+4. If none of these is set: the current user's own system mailbox,
    auto-detected — `/var/mail/<user>` or `/var/spool/mail/<user>`,
    whichever exists. Unlike Maildir's own ambiguous candidates, this
    is the one well-defined POSIX convention per user, so it's the one
@@ -1687,14 +1754,13 @@ bar](#status-bar)) once a mailbox resolves, in this order:
 
 A misconfigured or unreadable path just omits the badge rather than
 showing an error. Clicking the badge launches the configured mail
-client, exactly like `ge`. IMAP mailboxes aren't read yet.
+client, exactly like `ge`.
 
 ## SSH Keys
 
 `j` then `k`. A full-screen inventory of this user's own local SSH key
-pairs under `~/.ssh`, plus a form to generate a new one. Copying a
-public key to a remote server's `authorized_keys` for passwordless
-access is later work, not part of this screen yet.
+pairs under `~/.ssh`, plus forms to generate a new one (`a`) and to copy
+a public key to a server for passwordless access (`c`).
 
 Every key is parsed with this app's own already-vendored
 `golang.org/x/crypto/ssh` (already a dependency for the SFTP client
@@ -1843,7 +1909,7 @@ failing.
 
 ## Sed Replace
 
-`E`, or the context menu's "sed". Runs a real `sed(1)`
+`S`, or the context menu's "sed". Runs a real `sed(1)`
 substitution against the selected file(s) — contents, not names.
 
 Fill in Find and Replace with, and set any of the four toggles (Regex,
@@ -1867,12 +1933,12 @@ writes the result back itself, atomically.
 
 - **By name** — glob, plain keyword, or regex, via `find`, or `locate`
   where its index is available.
-- **By content** — via `grep`, plus `zgrep`/`zipgrep` for gzip and zip
-  archives where those are installed.
+- **By content** — via `grep`. "Include compressed files" also searches
+  gzip, bzip2 and xz files and the members of zip and tar archives.
 
 Scope it to any directory. Results stream in live and you can jump
-straight to any hit. A content match opens in your editor at the matched
-line.
+straight to any hit. A search stops after 50,000 hits and says so. A
+content match opens in your editor at the matched line.
 
 The results view is a real browsing context, not a dead end: its header
 carries a full clickable breadcrumb starting at the search scope, so you
@@ -1937,8 +2003,9 @@ timestamps, path), and on demand:
 - `k` — a directory's total size via `du -hs`. On a symlink or
   mount point it resolves the whole link chain first and reports the
   target's real size, naming what it actually measured.
-- `M` — an image's metadata (EXIF and the like) — not implemented yet;
-  pressing it shows a placeholder rather than doing nothing.
+- `M` — the file's own metadata: EXIF for images, plus PDF, Office
+  (`docx`/`xlsx`/`pptx` and the old `doc`/`xls`/`ppt`), EPUB, and video
+  files. Video needs `ffprobe`, part of ffmpeg. Local files only.
 
 Each of `h`/`k`/`M` opens the sidebar first if it isn't already showing,
 so "select something, press the key" works straight from plain
@@ -2148,11 +2215,11 @@ operation's own source/target path. Real log lines, diffs, firewall
 rules, action log messages, and transfer paths can carry credentials,
 IP addresses, internal network layout, real filesystem paths, or
 other data that would otherwise never leave this machine. Log
-Holepunch's own Statistics page is the one exception that's never
-gated at all: its counts by level and by source are already a pure
-aggregate, never a line's own content, the same risk tier a rule count
-or a category breakdown already get elsewhere without Machiavelli
-Mode.
+Holepunch's own Statistics page is the one exception: its counts by
+level and by source are a pure aggregate, never a line's own content,
+so they are always included, the same as a rule count or a category
+breakdown. Client IP addresses, which is what the source is in a web
+server's access log, are still left out unless Machiavelli Mode is on.
 
 How much of that gets forwarded per question is "Context size" above
 — one of five named tiers, chosen per provider (a small local model
@@ -2198,14 +2265,14 @@ not a "still trying to reach it" search light.
 
 The dropdown itself is a table, styled like the tab switcher: each row
 is its own set of clickable cells rather than markup-colored text
-glued into one string. It lists, in order: **+ New connection**, then
-recent history — most recently used first, colored by state: bright
-green for the connection currently active in this panel, a matte,
-dimmer green for one that has connected successfully before but isn't
-active right now, red for one that used to connect and just failed. A
-connection that has *never* once succeeded isn't added to history at
-all, even after a failed attempt — an entry that could only ever show
-up red isn't a useful "reconnect to this" shortcut, just clutter.
+glued into one string. It lists, in order: recent history, then [cloud
+mounts](#cloud-mounts), then **+ New**. History comes most recently used
+first, colored by state: bright green for the connection currently
+active in this panel, a matte, dimmer green for one that has connected
+successfully before but isn't active right now, red for one that used to
+connect and just failed, plain for one that was saved but never dialed.
+A connection whose very first attempt fails isn't added to history at
+all.
 Selecting a history entry (anywhere but its own trailing cells)
 reopens the Connect dialog prefilled from it and immediately retries —
 nothing about *how* it authenticated is ever remembered (see
@@ -2223,13 +2290,15 @@ Host/Port/User can be fixed first (a typo, a port that's since
 changed) rather than only ever being retyped as a brand-new connection
 or fired off exactly as saved.
 
-**+ New connection** opens a small form: Host, Port (blank means 22),
-User (blank means this machine's own local username, the same
-assumption a bare `ssh host` already makes), and Password — tried only
-as a last resort, see below. Connecting runs in the background with a
-"Connecting…" progress line in place of the buttons; Enter in the
-Password field submits the form outright, the same as clicking
-Connect.
+**+ New** first asks which kind: "SFTP connection" or "Cloud mount" (see
+[Cloud mounts](#cloud-mounts)). An SFTP connection opens a small form:
+Host, Port (blank means 22), User (blank means this machine's own local
+username, the same assumption a bare `ssh host` already makes), Password
+— tried only as a last resort, see below — and an optional Identifier
+and Tags, for telling saved connections apart. **OK** only saves the
+entry, **Connect** dials it, in the background with a "Connecting…"
+progress line in place of the buttons. `Enter` moves on to the next
+field; in Tags, the last one, it does the same as OK.
 
 ### Authentication
 
@@ -2371,6 +2440,56 @@ project doesn't have. Disconnecting (the active row's own "⏏" in the
 dropdown, or `e` while it's highlighted) closes the session and
 returns the panel to browsing this machine's own home directory.
 
+### Cloud mounts
+
+A cloud mount makes cloud storage appear as an ordinary local directory.
+breakthrough uses the real [`rclone`](https://rclone.org/) for this,
+which has to be installed, along with FUSE; without rclone the dialog
+refuses to open. Whether something is mounted is read with `findmnt`,
+which is part of Linux; without it, as on macOS and the BSDs, mounting
+and unmounting from the dropdown ends in an error.
+
+**Adding one.** Choose **+ New** in the connection dropdown, then "Cloud
+mount":
+
+| Field | Meaning |
+|---|---|
+| Remote | Which storage to mount, from the remotes already set up in rclone and not used by another entry here. "+ Create new remote cloud location" sets up a new one |
+| Target | The local directory to mount it on. It is created if needed; an existing one has to be empty |
+| Identifier, Tags | Optional, the same as for an SFTP connection |
+
+**OK** saves the entry without mounting it, **Mount** saves and mounts
+it. **Delete** removes the selected remote and its credentials from
+rclone, after asking.
+
+A new remote can be S3 (including Aliyun OSS, MinIO, Wasabi, and other
+compatible services), WebDAV (Nextcloud, MagentaCloud, ownCloud), FTP, or
+Azure Blob Storage. The credentials go into rclone's own config, never
+into breakthrough's. OneDrive, Dropbox, and Google Drive need a login in
+the browser: set those up with `rclone config` in a terminal first, and
+they then show up under Remote.
+
+**Using one.** Cloud mounts are listed in the connection dropdown below
+the SFTP history, green while mounted:
+
+- Selecting a row mounts it, or unmounts it if it is mounted. It does not
+  open the directory; browse to the target like to any other directory.
+- `✎` edits an entry that isn't mounted. On a mounted one, `⏏` in the same
+  place unmounts it.
+- `✕` removes the entry **and deletes the remote, with its credentials,
+  from rclone's config**, after asking. It is refused while mounted. The
+  files in the cloud are not touched.
+
+A mount stays active after breakthrough exits, until you unmount it or
+restart the machine. Everything in it is the real thing: deleting a file
+there deletes it in the cloud. So unmount before clearing out the
+directory it is mounted on.
+
+By default each mount gets a directory of its own under
+`~/.local/share/breakthrough/mounts/<user>/`. Options → Remote
+connections → "Cloud mount base directory" (`cloud_mount_base_dir`)
+changes that for new ones.
+
 ## Properties
 
 `i`, or the context menu. Editable: name, permission bits
@@ -2426,6 +2545,25 @@ a compromised directory from a known-clean copy (a WordPress install's
 own core files, say) needs Overwrite specifically — a merge would
 leave anything an attacker planted there, that the clean source never
 had to begin with, completely untouched.
+
+The two conditional options look inside folders: where both sides have a
+folder of the same name, the rule is applied to each file in it, and
+files that only exist at the destination are kept.
+
+An overwritten file or directory on this machine is only given up once
+its replacement is complete. If the copy or move fails or is cancelled,
+the old one is still there; until then, the disk has to hold both. A file
+overwritten on or from a remote machine is likewise transferred under a
+temporary name first. The result is a new file: it keeps the old one's
+permissions, but may belong to a different owner, and it needs write
+access to the directory it is in.
+
+Replacing a directory with something from inside it is refused —
+pasting `project/project` one level up over `project`, say — since that
+would delete the source along with it.
+
+Named pipes are recreated at the destination. Sockets and devices can't
+be copied and are reported as failures.
 
 This whole dialog can be skipped for directory-vs-directory conflicts
 specifically — see [Auto-merge directories](#auto-merge-directories)
@@ -2557,9 +2695,8 @@ Paste:
   itself is shared by the whole application, not scoped to one tab.
 - **The status bar** names what's held — "Copy: 3 files, 1 dir ✕" or
   "Cut: 2 files ✕" (a zero count is dropped rather than shown as "0
-  dirs") — right after the chord countdown's own leading spot, ahead
-  of the username. The verb itself (`Copy`/`Cut`) carries the exact
-  same background tint the held row gets in the panel, so this segment
+  dirs") — at the left end of the line, ahead of the username. The verb itself
+  (`Copy`/`Cut`) carries the exact same background tint the held row gets in the panel, so this segment
   doubles as a small legend explaining what that tint means. Disappears
   the moment the clipboard is empty again, the same "just show one less
   segment" shape as the disk-usage/uptime/load segments further along
@@ -2750,7 +2887,9 @@ stray `Enter` can never trigger it.
 
 The `g` chord's own `gb` browses the trash directly. While you're in it, `Delete`
 means Remove — there is nowhere left to move an already-trashed item to
-— and the button bar swaps Trashbin for Restore.
+— and `r` restores instead of renaming. The button labels stay the same.
+`D` empties the whole trash, after asking, including anything in it whose
+record of where it came from is missing and that can't be restored.
 
 Browsing the trash shows each item's **original path** in place of its
 real on-disk name (which carries a collision-avoidance hash), and labels
@@ -2820,7 +2959,7 @@ fall through to it. `Escape` or a click on the panel gets you back out.
 
 The bottom line, almost entirely informational — several real
 exceptions, all clickable (see below). Left to right: whatever's
-actually staged or in flight (a chord countdown, a running Paste's
+actually staged or in flight (a running Paste's
 progress — with its own "✕" to stop just the current job, no queue
 involved (see [Copy, Cut and Paste](#copy-cut-and-paste)) — or the
 clipboard's own contents), then a running background rsync's own
@@ -2828,7 +2967,7 @@ progress and a running background Compress/Extract's own progress if
 either is active, each with the identical "✕" (see
 [Rsync](#rsync)/[Compress](#compress)), then the notification badge, then the
 mail badge (only once a mailbox actually resolves — see
-[Email](#email)), then eight further segments, each independently
+[Email](#email)), then nine further segments, each independently
 switchable off (see [Options and configuration](#options-and-configuration)
 below), and finally a clock. A transient one-line notice can also
 briefly cover this whole row for a few seconds — see
@@ -2836,7 +2975,8 @@ briefly cover this whole row for a few seconds — see
 
 | Segment | Shows | Color |
 |---|---|---|
-| Clipboard | `Copy`/`Cut: <N> files, <M> dirs ✕` while something's on the clipboard — the verb itself carries the exact same background tint a held file's own row gets in the panel, and the trailing `✕` is clickable, clearing the clipboard outright (see [Copy, Cut and Paste](#copy-cut-and-paste)) | The verb: green (Copy) / red (Cut) background |
+| Clipboard | `Copy`/`Cut: <N> files, <M> dirs ✕` while something's on the clipboard — the verb itself carries the exact same background tint a held file's own row gets in the panel, and the trailing `✕` is clickable, clearing the clipboard outright (see [Copy, Cut and Paste](#copy-cut-and-paste)) | The verb: bluish (Copy) / pinkish (Cut) background |
+| Label | The color label of the row under the cursor, swatch and name — only while that row has one. Ahead of everything else, or right after the clipboard | The label's own color |
 | Messages badge | `Msgs <N>`, `N` right-padded to a fixed 3 columns — clickable, opens the [Messages screen](#notifications) | Muted at 0, warning-colored once there's at least one unread |
 | Mail badge | `Email <N>`, shown once a mailbox resolves — a configured Maildir or mbox path (Options → Mail), or the auto-detected system mailbox — and is readable; clickable, launches the configured mail client, same as `ge` (see [Email](#email)) | Muted at 0, warning-colored once there's at least one unread |
 | Paste/Rsync/Compress cancel | Each of the Paste, Rsync, and Compress/Extract progress segments ends with a clickable "✕" once it's showing at all — a plain yes/no "stop the current job?" confirmation, always just the current job, the queue behind it left running (see [Copy, Cut and Paste](#copy-cut-and-paste)) | Muted |
@@ -2962,11 +3102,13 @@ future Undo's own foundation. `errors` alone still records a failed
 action even with everything else dialed down; `detailed` adds each
 file within a batch; `debug` adds internal diagnostic detail.
 
-Independently of the level, seven categories — File operations,
+Independently of the level, eight categories — File operations,
 Permission changes, Archives, Sed Replace/Batch Rename, Rsync, Remote
-connections/transfers, and Shell — can each be switched off on their
+connections/transfers, Shell, and Firewall rules — can each be switched off on their
 own, so you can log everything about, say, permission changes while
-staying silent about the shell.
+staying silent about the shell. Generating or copying an SSH key and
+storing an API key are logged too, without a switch of their own — only
+that it happened, never the key.
 
 The log itself is a plain, one-line-per-entry text file, greppable with
 ordinary tools (`tail -f`, `grep`, `less`): `/var/log/breakthrough/
@@ -3053,6 +3195,9 @@ an animated glyph in front of the files count in the title bar for as
 long as that is still happening. The title bar shows running counts
 (events/files/skipped/errors/warnings).
 
+All times are shown in this machine's local time. A timestamp in a log
+that names no time zone is taken to be local time already.
+
 Once a rotated file has been read and parsed, it's cached so re-opening
 the same family later doesn't mean re-reading and re-parsing it again —
 a rotated file never changes once logrotate renames it away, so a cache
@@ -3119,7 +3264,7 @@ the only sign anything was actually wrong.
 | Time field | Filter by when the entry happened — `before <moment>`, `after <moment>`, or `between <moment> and <moment>`, where a moment is an absolute date/time or a relative one such as `7 days`, `2 hours ago`, or `30 minutes`; a relative moment on its own (`last 7 days`) is shorthand for "within that span". Exact same syntax as the Action Log's own Time field (and the panel's own Modified-time filter — see [Filtering](#filtering)). |
 | Level field (`>=`) | A *minimum* severity ("warn" shows WARN and everything worse — ERROR, FATAL — not just exact matches), counting a level recovered from the message text the same as one the format declared outright; an entry with no level at all, recovered or not, never passes this filter, even "trace" |
 | `Tab` / `Shift+Tab` | Move between Filter, Time, Level, the timeline, and the list |
-| Click the Time column header | Toggle the list between oldest-first (the default, matching the file itself) and newest-first |
+| Click the Time column header | Toggle the list between newest-first (the default) and oldest-first |
 | `e` | Jump to the next error (wraps around) |
 | `w` | Jump to the next warning (wraps around) |
 | `Enter` | Show this entry's full text, with the current filter still highlighted, plus a Raw section with the original, unparsed line — shown only when it actually differs from the extracted message |
@@ -3202,7 +3347,8 @@ other status is left without a Level at all.
 
 ## Settings reference
 
-Every key breakthrough recognizes, with its default:
+Every key breakthrough recognizes, with its default. Where one row names
+several keys, the default holds for each of them:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -3212,6 +3358,7 @@ Every key breakthrough recognizes, with its default:
 | `mtime_unix` | `false` | Time column as a Unix timestamp instead of a formatted date |
 | `file_icons` | `false` | Type column shows a Nerd Font icon per entry instead of the plain type character — needs a terminal font that actually has them |
 | `restore_tabs` | `false` | Reopen the tabs (and split) that were open on last exit |
+| `connection_menu_expanded` | `false` | The connection dropdown opens in its wide view, with the Identifier and Tags columns |
 | `split_stacked` | `false` | Split view stacks its panes above each other instead of side by side |
 | `mouse_enabled` | `true` | Mouse reporting on at startup (clicks/drags work, but blocks the terminal's own native text selection) |
 | `filter_persistent` | `true` | Keep the filter menu's own filter active across a directory change instead of resetting it |
@@ -3246,6 +3393,36 @@ Every key breakthrough recognizes, with its default:
 | `duplicate_datetime_use_unix` | `false` | Multiply's `datetime` strategy appends a raw Unix timestamp instead of a formatted one |
 | `duplicate_count` | `1` | How many duplicates one Multiply run creates at once |
 | `duplicate_count_max` | `100` | Upper bound `duplicate_count` can be set to |
+| `compress_format` | `zip` | The format Compress starts with: `zip`, `tar`, `tar.gz`, `tar.bz2`, `tar.xz`, `tar.zst`, or `7z`; remembers the last one used |
+| `open_with_command` | (empty) | The command "Open with…" starts with; remembers the last one typed |
+| `rsync_archive` | `true` | Rsync's own "Archive mode" switch (`-a`), as the last run left it |
+| `rsync_compress` | `false` | Rsync's own "Compress" switch (`-z`), as the last run left it |
+| `rsync_copy_contents` | `false` | Rsync's own "Copy the folder's contents in" switch, as the last run left it |
+| `rsync_dry_run` | `false` | Rsync's own "Dry run" switch (`-n`), as the last run left it |
+| `sed_regex`, `sed_extended_regex`, `sed_case_insensitive`, `sed_backup` | `false` | Sed Replace's own switches "Regex", "Extended regex", "Case-insensitive", and "Keep a .bak backup", as last used |
+| `sed_global` | `true` | Sed Replace's own "Replace all matches per line" switch, as last used |
+| `search_engine` | `find` | Find's own engine, `find` or `locate`, as last used |
+| `search_shell_patterns` | `true` | Find's own "Using shell patterns" switch, as last used |
+| `search_case_sensitive`, `search_skip_hidden` | `false` | Find's own switches "Case sensitive" and "Skip hidden", as last used |
+| `mail_client` | (empty) | The mail client `ge` launches: `neomutt`, `aerc`, `himalaya`, `mail`, or `mailx`; empty means the first one installed, in this order |
+| `mail_maildir_path` | (empty) | Maildir the mail badge counts unread messages in |
+| `mail_imap_host` | (empty) | IMAP server the mail badge asks for the unread count; the password comes from `~/.netrc` |
+| `mail_imap_port` | `0` | IMAP port; `0` means 993, or 143 with `mail_imap_starttls` |
+| `mail_imap_mailbox` | (empty) | Mailbox the count is for; empty means `INBOX` |
+| `mail_imap_starttls` | `false` | Connect without encryption first, then switch to TLS (STARTTLS), instead of TLS from the start |
+| `mail_mbox_path` | (empty) | Mbox file the mail badge counts in; empty means the system mailbox |
+| `cloud_mount_base_dir` | (empty) | Where new [cloud mounts](#cloud-mounts) get their directory; empty means `~/.local/share/breakthrough/mounts/<user>` |
+| `firewall_default_direction` | `in` | What the Firewall screen's Add-rule form starts with for Direction: `in` or `out` |
+| `firewall_default_action` | `allow` | The same for Action: `allow`, `deny`, or `reject` |
+| `firewall_default_protocol` | (empty) | The same for Protocol: `tcp`, `udp`, or empty for any |
+| `consigliere_provider` | `anthropic` | AI Consigliere's own provider: `anthropic`, `openai`, `deepseek`, `gemini`, `ollama`, or `custom` |
+| `consigliere_anthropic_model`, `consigliere_openai_model`, `consigliere_deepseek_model`, `consigliere_gemini_model`, `consigliere_ollama_model`, `consigliere_custom_model` | (empty) | Model to use with that provider; empty means its built-in default (`custom` has none) |
+| `consigliere_anthropic_effort`, `consigliere_openai_effort`, `consigliere_deepseek_effort`, `consigliere_gemini_effort`, `consigliere_ollama_effort`, `consigliere_custom_effort` | (empty) | Reasoning effort to use with that provider; empty means the model's own default |
+| `consigliere_anthropic_api_key_file`, `consigliere_openai_api_key_file`, `consigliere_deepseek_api_key_file`, `consigliere_gemini_api_key_file`, `consigliere_custom_api_key_file` | (empty) | Plain-text file holding the API key for that provider |
+| `consigliere_anthropic_context_tier`, `consigliere_openai_context_tier`, `consigliere_deepseek_context_tier`, `consigliere_gemini_context_tier`, `consigliere_ollama_context_tier`, `consigliere_custom_context_tier` | (empty) | How much content [Machiavelli Mode](#machiavelli-mode) forwards to that provider: `tiny`, `small`, `medium`, `large`, or `max`; empty means `max` |
+| `consigliere_ollama_base_url` | (empty) | Address of the Ollama server; empty means `http://localhost:11434/v1` |
+| `consigliere_custom_base_url` | (empty) | Address of the OpenAI-compatible server behind the `custom` provider |
+| `consigliere_hardcore_mode` | `false` | [Machiavelli Mode](#machiavelli-mode); best switched on in Options, which explains the risk first |
 | `language` | `en` | Reserved for future translations — parsed, no effect yet |
 | `remote_archive_confirm_size` | `10MB` | Opening a remote zip/tar at or above this size asks first — a size with a unit, e.g. `500KB` or `1GB` |
 | `git_breach_diff_wrap` | `false` | Git Breach's diff breaks a line too long for the Main box onto further rows instead of scrolling sideways — covers the unified and the side-by-side view alike; `w` toggles it from either |
@@ -3253,7 +3430,7 @@ Every key breakthrough recognizes, with its default:
 | `log_audit_cache_size` | `2GB` | Log Holepunch's own session-only cache of already-read rotated log files, by estimated size not file count — `0` turns caching off |
 | `log_audit_disk_cache_enabled` | `true` | Log Holepunch's own persistent, on-disk cache for remote log families — survives past this process exiting, unlike `log_audit_cache_size`'s RAM-only cache |
 | `log_audit_disk_cache_size` | `20GB` | Maximum total size of the disk cache above, across every cached connection combined, by estimated size not file count |
-| `log_audit_disk_cache_path` | `` (default location) | Where the disk cache lives; best changed via Options → "Change disk cache location", which moves existing data — hand-editing this only changes where new data goes |
+| `log_audit_disk_cache_path` | (empty) | Where the disk cache lives; empty means `~/.cache/breakthrough/logaudit`. Best changed via Options → Log Holepunch → "Disk cache location", which moves existing data — hand-editing this only changes where new data goes |
 | `log_audit_journal_lines` | `2000` | How many of the systemd journal's own most recent entries the "systemd-journal" row reads at once (`journalctl -n`) — Linux only |
 | `log_audit_follow_interval_ms` | `2000` | How often, in milliseconds, Log Holepunch's own follow mode ("f") re-reads — both a file family and the systemd journal |
 | `log_level` | `off` | Activity log detail: `off`, `errors`, `actions`, `detailed`, or `debug` |
@@ -3264,9 +3441,17 @@ Every key breakthrough recognizes, with its default:
 | `log_category_rsync` | `true` | Log Rsync runs |
 | `log_category_remote` | `true` | Log remote connections and SFTP transfers |
 | `log_category_shell` | `true` | Log the bash line, "Open with…", and Edit |
-| `log_category_firewall` | `true` | Log Firewall rule changes (Add rule, Simulate) |
+| `log_category_firewall` | `true` | Log Firewall rule changes (Add rule and its automatic rollback) |
 | `hide_activity_log_fallback_notice` | `false` | Skip the one-time "logging to a user directory instead of /var/log/breakthrough" dialog |
-| `label_1_name` through `label_9_name` | `Red Alert` … `Lime Disease` | Display names for the 9 color labels (the `zl` chord) — label 0 ("no label") is fixed and has no key of its own |
+| `label_1_name` | `Red Alert` | Display name of color label 1 (the `zl` chord); label 0 ("no label") is fixed and has no key of its own |
+| `label_2_name` | `Green Day` | Display name of color label 2 |
+| `label_3_name` | `Yellow Stone` | Display name of color label 3 |
+| `label_4_name` | `Blue Moon` | Display name of color label 4 |
+| `label_5_name` | `Orange Crush` | Display name of color label 5 |
+| `label_6_name` | `Purple Rain` | Display name of color label 6 |
+| `label_7_name` | `Teal Deer` | Display name of color label 7 |
+| `label_8_name` | `Pink Panther` | Display name of color label 8 |
+| `label_9_name` | `Lime Disease` | Display name of color label 9 |
 | `status_bar_show_label` | `true` | Show the cursor row's own color label (swatch and name) in the status bar |
 
 ## Keyboard reference
@@ -3294,7 +3479,7 @@ keyboard layer](#the-keyboard-layer) above (Options and mouse reporting
 most recently, via the `o` chord's own `oo`/`om`) — with no Ctrl
 equivalent left at all. What remains below reaches something the plain
 letter genuinely can't (`Ctrl`+`T` while the tab switcher itself is
-already open; `Ctrl`+`Delete` regardless of terminal support).
+already open).
 
 | Key | Action | also on |
 |---|---|---|
@@ -3334,6 +3519,7 @@ click still counts.
 |---|---|
 | `breakthrough <path>` | Open that directory, and skip the saved-tab restore |
 | `--version`, `-v` | Print version, commit, build date and builder, then exit |
+| `--help`, `-h` | Print a short usage summary, then exit; any other option is refused with exit status 2 |
 | `--debug` | Redirect stderr — including a Go panic and its full traceback — to `~/.local/state/breakthrough/debug.log` instead of losing it behind the TUI |
 
 `--debug` is what to use when reporting a crash: a TUI owns the screen,

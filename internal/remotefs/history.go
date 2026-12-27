@@ -2,11 +2,13 @@ package remotefs
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/jagottsicher/breakthrough/internal/config"
+	"github.com/jagottsicher/breakthrough/internal/session"
 )
 
 // historyMaxEntries caps the persisted connection history — long
@@ -69,7 +71,7 @@ func LoadHistory() ([]HistoryEntry, error) {
 	}
 	var entries []HistoryEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	return entries, nil
 }
@@ -86,11 +88,38 @@ func SaveHistory(entries []HistoryEntry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	// Atomic: a file cut short by a crash would no longer parse, and
+	// every later connection would fail to be recorded.
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return session.WriteFileAtomic(path, data, 0o600)
+}
+
+// updateHistory runs change on the persisted history and saves whatever
+// it returns, unless it reports that nothing changed. It holds the
+// file's lock throughout, so two running instances can't drop each
+// other's entries.
+func updateHistory(change func([]HistoryEntry) (updated []HistoryEntry, changed bool)) error {
+	path := connectionsFile()
+	if path == "" {
+		return nil // nowhere to load from or save to, see SaveHistory
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return session.WithFileLock(path, func() error {
+		entries, err := LoadHistory()
+		if err != nil {
+			return err
+		}
+		updated, changed := change(entries)
+		if !changed {
+			return nil
+		}
+		return SaveHistory(updated)
+	})
 }
 
 // RecordAttempt loads the current history, moves conn to the front
@@ -161,12 +190,21 @@ func SaveConnection(conn Connection) error {
 	return upsertHistory(conn, historyOutcome{tested: false})
 }
 
+// EditConnection is SaveConnection for a user who had the entry's own
+// Identifier and Tags in front of them (the Connect dialog's edit mode):
+// both are stored exactly as given. Empty means "cleared" here, not
+// "unknown, keep what's there" — otherwise neither could ever be removed.
+func EditConnection(conn Connection) error {
+	return upsertHistory(conn, historyOutcome{tested: false, replaceLabels: true})
+}
+
 // historyOutcome tells upsertHistory what actually happened — a real
 // Dial attempt (RecordAttempt) or merely saving edited fields with no
 // attempt at all (SaveConnection) — see each one's own doc comment.
 type historyOutcome struct {
-	tested bool
-	failed bool
+	tested        bool
+	failed        bool
+	replaceLabels bool // see EditConnection
 }
 
 // upsertHistory is RecordAttempt and SaveConnection's shared
@@ -178,11 +216,13 @@ type historyOutcome struct {
 // moving it (a save with no attempt), or insert a brand-new entry at
 // the front — trim to historyMaxEntries and save.
 func upsertHistory(conn Connection, outcome historyOutcome) error {
-	entries, err := LoadHistory()
-	if err != nil {
-		return err
-	}
+	return updateHistory(func(entries []HistoryEntry) ([]HistoryEntry, bool) {
+		return upsertedHistory(entries, conn, outcome)
+	})
+}
 
+// upsertedHistory is upsertHistory's own list change, without the file.
+func upsertedHistory(entries []HistoryEntry, conn Connection, outcome historyOutcome) (updated []HistoryEntry, changed bool) {
 	matchIndex := -1
 	for i, e := range entries {
 		if e.Equal(conn) {
@@ -193,19 +233,23 @@ func upsertHistory(conn Connection, outcome historyOutcome) error {
 	existed := matchIndex >= 0
 
 	if outcome.tested && outcome.failed && !existed {
-		return nil
+		return entries, false
 	}
 
 	if existed {
-		if conn.Identifier == "" {
+		if conn.Identifier == "" && !outcome.replaceLabels {
 			conn.Identifier = entries[matchIndex].Identifier
 		}
-		if len(conn.Tags) == 0 {
+		if len(conn.Tags) == 0 && !outcome.replaceLabels {
 			conn.Tags = entries[matchIndex].Tags
+		}
+		if conn.AuthMethod == AuthMethodUnknown {
+			// Only a successful Dial knows it; a save or a failed
+			// attempt must not forget what an earlier one learned.
+			conn.AuthMethod = entries[matchIndex].AuthMethod
 		}
 	}
 
-	var updated []HistoryEntry
 	switch {
 	case outcome.tested:
 		kept := make([]HistoryEntry, 0, len(entries))
@@ -228,7 +272,7 @@ func upsertHistory(conn Connection, outcome historyOutcome) error {
 	if len(updated) > historyMaxEntries {
 		updated = updated[:historyMaxEntries]
 	}
-	return SaveHistory(updated)
+	return updated, true
 }
 
 // RemoveFromHistory drops conn out of the persisted history entirely —
@@ -238,15 +282,13 @@ func upsertHistory(conn Connection, outcome historyOutcome) error {
 // conn isn't in the history at all — the same "absence isn't an
 // error" contract every other read/write here already follows.
 func RemoveFromHistory(conn Connection) error {
-	entries, err := LoadHistory()
-	if err != nil {
-		return err
-	}
-	kept := entries[:0]
-	for _, e := range entries {
-		if !e.Equal(conn) {
-			kept = append(kept, e)
+	return updateHistory(func(entries []HistoryEntry) ([]HistoryEntry, bool) {
+		kept := entries[:0]
+		for _, e := range entries {
+			if !e.Equal(conn) {
+				kept = append(kept, e)
+			}
 		}
-	}
-	return SaveHistory(kept)
+		return kept, true
+	})
 }

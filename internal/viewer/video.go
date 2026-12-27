@@ -30,14 +30,34 @@ var VideoExtensions = []string{
 // playback) and the Details sidebar (thumbnail preview) as the one
 // shared decision of "is this a video", so the two can never disagree
 // about which files qualify.
+//
+// ".ts"/".mts" is the one extension that says nothing by itself: far
+// more often TypeScript source than an MPEG transport stream, so those
+// two are also checked for the stream's own packet structure.
 func LooksLikeVideoPath(path string) bool {
 	lower := strings.ToLower(path)
+	if strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".mts") {
+		return isTransportStream(path)
+	}
 	for _, ext := range VideoExtensions {
 		if strings.HasSuffix(lower, ext) {
 			return true
 		}
 	}
 	return false
+}
+
+// isTransportStream reports whether path starts with two MPEG transport
+// stream packets: a sync byte every 188 bytes, or every 192 after a
+// 4-byte timestamp (what AVCHD cameras write).
+func isTransportStream(path string) bool {
+	const syncByte = 0x47
+	head, _, err := ReadPreview(path, 197)
+	if err != nil {
+		return false
+	}
+	sync := func(offset int) bool { return offset < len(head) && head[offset] == syncByte }
+	return sync(0) && sync(188) || sync(4) && sync(196)
 }
 
 // VideoThumbnailSeek is the point into a video's own duration

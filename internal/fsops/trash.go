@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jagottsicher/breakthrough/internal/config"
 )
@@ -102,7 +105,7 @@ func MoveToTrash(src, trashDir string) (target string, err error) {
 		return "", err
 	}
 
-	base := filepath.Base(src)
+	base := shortenTrashName(filepath.Base(absSrc))
 	var id string
 	for attempt := 0; ; attempt++ {
 		id, err = randomTrashID()
@@ -117,22 +120,10 @@ func MoveToTrash(src, trashDir string) (target string, err error) {
 			return "", fmt.Errorf("fsops: could not find a free trash slot for %s", src)
 		}
 	}
-	slug := id + "_" + base
+	infoPath := trashInfoPath(trashDir, id+"_"+base)
 
-	if err := Move(src, target, MoveOptions{}); err != nil { // zero value: Force false, mode never consulted
-		return "", err
-	}
-
-	// The move already succeeded at this point — if writing the sidecar
-	// below fails, the file still safely exists in trash/files/, just
-	// without a restorable record. That's the same trade-off ListTrash's
-	// own self-healing already assumes: an info/ record with no match
-	// gets dropped, and (symmetrically) a files/ entry with no matching
-	// record just doesn't show up as a *restorable* item, which is far
-	// safer than trying to move the source back and risking a second
-	// failure compounding the first.
 	values := map[string]string{
-		"path": absSrc,
+		"path": encodeTrashPath(absSrc),
 		// Nanosecond resolution, not just RFC3339's default seconds:
 		// several files trashed via one multi-select "Move to Trash" can
 		// easily land in the same wall-clock second, and ListTrash's
@@ -142,15 +133,67 @@ func MoveToTrash(src, trashDir string) (target string, err error) {
 		// randomTrashID — and has nothing to do with deletion order).
 		"deleted_at": time.Now().UTC().Format(time.RFC3339Nano),
 	}
-	// target is returned even if writeTrashInfo below fails: the payload
-	// really did land there (see this function's own doc comment on
-	// that trade-off), so a caller rehoming a label onto it is still
-	// correct — restoring it later without a sidecar is a separate,
-	// pre-existing gap this change doesn't widen.
-	if err := writeTrashInfo(trashInfoPath(trashDir, slug), values); err != nil {
-		return target, err
+	// The record first, the file second: a file in the trash that nothing
+	// knows the origin of can't be restored, so if the record can't be
+	// written, the file stays where it is.
+	if err := writeTrashInfo(infoPath, values); err != nil {
+		_ = os.Remove(infoPath)
+		return "", err
+	}
+	if err := Move(src, target, MoveOptions{}); err != nil { // zero value: Force false, mode never consulted
+		if _, statErr := os.Lstat(target); os.IsNotExist(statErr) {
+			_ = os.Remove(infoPath)
+		}
+		return "", err
+	}
+	// A long move across filesystems leaves time for another breakthrough
+	// to list the trash and drop a record whose file isn't there yet (see
+	// ListTrash).
+	if _, err := os.Lstat(infoPath); os.IsNotExist(err) {
+		if err := writeTrashInfo(infoPath, values); err != nil {
+			return target, err // the file did move, so a label can still follow it
+		}
 	}
 	return target, nil
+}
+
+// maxTrashNameLen limits how much of a file's own name its name inside
+// the trash repeats. Filesystems allow 255 bytes; the rest is needed for
+// the random id, the ".trashinfo" suffix and SetKey's temporary file.
+const maxTrashNameLen = 180
+
+// shortenTrashName cuts name to maxTrashNameLen bytes, never in the
+// middle of a character. Only what is shown while browsing the trash gets
+// shorter; the full name is in the record a restore uses.
+func shortenTrashName(name string) string {
+	if len(name) <= maxTrashNameLen {
+		return name
+	}
+	cut := maxTrashNameLen
+	for cut > maxTrashNameLen-utf8.UTFMax && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut]
+}
+
+// encodeTrashPath quotes a path the record's own line-based format could
+// not hold as it is: one with a line break in it, or with whitespace at
+// its end. Every other path is written as is, as it always has been. The
+// two can't be confused, since an absolute path never starts with a quote.
+func encodeTrashPath(path string) string {
+	if strings.TrimSpace(path) == path && !strings.ContainsAny(path, "\r\n") {
+		return path
+	}
+	return strconv.Quote(path)
+}
+
+func decodeTrashPath(value string) string {
+	if strings.HasPrefix(value, `"`) {
+		if path, err := strconv.Unquote(value); err == nil {
+			return path
+		}
+	}
+	return value
 }
 
 // writeTrashInfo reuses config.SetKey (atomic temp-file-plus-rename
@@ -210,7 +253,7 @@ func ListTrash(trashDir string) ([]TrashItem, error) {
 			continue
 		}
 
-		items = append(items, TrashItem{ID: id, OriginalPath: values["path"], DeletedAt: deletedAt})
+		items = append(items, TrashItem{ID: id, OriginalPath: decodeTrashPath(values["path"]), DeletedAt: deletedAt})
 	}
 
 	sort.Slice(items, func(i, j int) bool { return items[i].DeletedAt.Before(items[j].DeletedAt) })
@@ -295,7 +338,37 @@ func EmptyTrash(trashDir string) (removed int, err error) {
 		}
 		removed++
 	}
+
+	// Whatever is left has no record: its record was damaged or deleted.
+	// It still takes up space and still shows up while browsing the trash.
+	leftovers, err := os.ReadDir(trashFilesDir(trashDir))
+	if err != nil && firstErr == nil {
+		firstErr = err
+	}
+	for _, entry := range leftovers {
+		if _, err := os.Lstat(trashInfoPath(trashDir, entry.Name())); err == nil {
+			continue // already tried and reported above
+		}
+		if err := os.RemoveAll(filepath.Join(trashFilesDir(trashDir), entry.Name())); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		removed++
+	}
 	return removed, firstErr
+}
+
+// CountTrash returns how many entries are in trashDir — exactly what
+// EmptyTrash is going to remove, including any without a record, which
+// ListTrash doesn't report.
+func CountTrash(trashDir string) (int, error) {
+	if err := ensureTrashSkeleton(trashDir); err != nil {
+		return 0, err
+	}
+	entries, err := os.ReadDir(trashFilesDir(trashDir))
+	return len(entries), err
 }
 
 func purgeTrashItem(item TrashItem, trashDir string) error {
@@ -411,8 +484,10 @@ func PruneTrash(trashDir string, opts PruneTrashOptions) (PruneTrashResult, erro
 var fetchDiskUsageForQuota = FetchDiskUsage
 
 // pruneOverQuota removes items — expected already oldest-first, i.e.
-// straight from ListTrash — until trashDir's own files/ subdirectory is
-// back at or under quotaPercent of the filesystem it lives on. Does
+// straight from ListTrash — until together they are back at or under
+// quotaPercent of the filesystem the trash lives on. Entries without a
+// record don't count: nothing here removes them, so counting them would
+// only cost the user items that are still restorable. Does
 // nothing, successfully, if fetchDiskUsageForQuota can't determine that
 // filesystem's size at all (see PruneTrash's own doc comment on why
 // this degrades rather than errors).
@@ -427,17 +502,20 @@ func pruneOverQuota(trashDir string, items []TrashItem, quotaPercent int) (remov
 	}
 	quotaBytes := totalBytes * int64(quotaPercent) / 100
 
-	trashBytes, err := dirSize(trashFilesDir(trashDir))
-	if err != nil {
-		return 0, err
+	var trashBytes int64
+	sizes := make([]int64, len(items))
+	for i, item := range items {
+		// Whatever could be measured, if part of it can't be read: one
+		// such item shouldn't keep the quota from working at all.
+		sizes[i], _ = dirSize(item.Path(trashDir))
+		trashBytes += sizes[i]
 	}
 
 	var firstErr error
-	for _, item := range items {
+	for i, item := range items {
 		if trashBytes <= quotaBytes {
 			break
 		}
-		size, sizeErr := dirSize(item.Path(trashDir))
 		if err := purgeTrashItem(item, trashDir); err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -445,9 +523,7 @@ func pruneOverQuota(trashDir string, items []TrashItem, quotaPercent int) (remov
 			continue
 		}
 		removed++
-		if sizeErr == nil {
-			trashBytes -= size
-		}
+		trashBytes -= sizes[i]
 	}
 	return removed, firstErr
 }

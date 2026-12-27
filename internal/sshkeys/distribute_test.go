@@ -177,3 +177,65 @@ func TestInstallScriptAgainstARealShell(t *testing.T) {
 		t.Errorf("authorized_keys changed on a second, idempotent run: %q vs %q", got, want)
 	}
 }
+
+// TestInstallScriptOnAFileWithoutATrailingNewline pins the case that used
+// to append the new key to the end of the old one, breaking both.
+func TestInstallScriptOnAFileWithoutATrailingNewline(t *testing.T) {
+	const key = "ssh-ed25519 AAAANEW me@host"
+	for existing, want := range map[string]string{
+		"ssh-ed25519 AAAAOLD":   "ssh-ed25519 AAAAOLD\n" + key + "\n",
+		"ssh-ed25519 AAAAOLD\n": "ssh-ed25519 AAAAOLD\n" + key + "\n",
+		"":                      key + "\n",
+	} {
+		home := t.TempDir()
+		path := filepath.Join(home, ".ssh", "authorized_keys")
+		if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, wantWord := range []string{"ADDED", "ALREADY_PRESENT"} {
+			cmd := exec.Command("sh", "-c", InstallScript(key))
+			cmd.Env = append(os.Environ(), "HOME="+home)
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.TrimSpace(string(out)) != wantWord {
+				t.Errorf("from %q: output %q, %v; want %s", existing, out, err, wantWord)
+			}
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("from %q: got %q, want %q", existing, got, want)
+		}
+	}
+}
+
+func TestTestCommandNeverReusesASharedConnection(t *testing.T) {
+	got, err := TestCommand("host", 22, "user", "/k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "-o ControlPath=none") {
+		t.Errorf("TestCommand = %q, want it to open a connection of its own", got)
+	}
+}
+
+func TestCheckTestedKeyNoticesAnotherKey(t *testing.T) {
+	const output = "OpenSSH_10.6p2\r\ndebug1: Offering public key: /h/.ssh/new ED25519 SHA256:aaa explicit\r\n" +
+		"debug1: Server accepts key: /h/.ssh/old RSA SHA256:bbb explicit\r\nWelcome\r\n"
+	if err := CheckTestedKey(output, "/h/.ssh/new"); err == nil || !strings.Contains(err.Error(), "/h/.ssh/old") {
+		t.Errorf("err = %v, want the other key named", err)
+	}
+	if err := CheckTestedKey(output, "/h/.ssh/old"); err != nil {
+		t.Errorf("err = %v for the very key that was accepted", err)
+	}
+	if err := CheckTestedKey("Welcome\n", "/h/.ssh/new"); err != nil {
+		t.Errorf("err = %v without any evidence", err)
+	}
+	if got := WithoutDebugLines(output); got != "Welcome" {
+		t.Errorf("WithoutDebugLines = %q, want just the rest", got)
+	}
+}

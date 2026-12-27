@@ -520,13 +520,13 @@ func TestReallyStartRsyncBackgroundNeverChdirsIntoARemotePanelsOwnPath(t *testin
 		Destination: rsync.Endpoint{Path: t.TempDir()},
 	}
 
-	r.reallyStartRsyncBackground(job, "test")
+	r.startRsyncBackground(job, "test")
 	if r.rsync.Job != nil {
 		defer r.rsync.Job.cancel()
 	}
 
 	if r.rsync.Job == nil {
-		t.Fatal("reallyStartRsyncBackground did not start a job — cmd.Start likely failed because of a bad cmd.Dir")
+		t.Fatal("startRsyncBackground did not start a job — cmd.Start likely failed because of a bad cmd.Dir")
 	}
 	if got := r.rsync.Job.cmd.Dir; got != "" {
 		t.Errorf("cmd.Dir = %q, want empty — a remote panel's own path is never a real local directory to chdir into", got)

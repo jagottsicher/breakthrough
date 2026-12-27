@@ -510,22 +510,65 @@ func boolOption(key, label, help string, restartHint bool, get func(*Root) bool,
 	}
 }
 
-// intOption builds a whole-number setting. min/max bound what the input
-// dialog accepts (see Root.editOptionValue) — every integer setting here
-// has a range outside which it would be meaningless rather than merely
-// unusual.
+// intSettingRanges is what every whole-number setting is limited to —
+// generous, but excluding values that make no sense or break something
+// outright: a follow interval of 0 can't drive a ticker at all, and one
+// of 1 re-reads whole log files without pause.
+var intSettingRanges = map[string]struct{ min, max int }{
+	"chord_timeout_ms":             {100, chordTimeoutMaxMS},
+	"duplicate_number_padding":     {0, 20},
+	"duplicate_count":              {1, 10_000},
+	"duplicate_count_max":          {1, 10_000},
+	"mail_imap_port":               {0, 65_535},
+	"trash_max_age_days":           {0, 36_500},
+	"trash_quota_percent":          {0, 100},
+	"log_audit_journal_lines":      {10, 1_000_000},
+	"log_audit_follow_interval_ms": {250, 3_600_000},
+}
+
+// clampIntSetting moves n into key's own range. Clamped rather than
+// rejected everywhere: the nearest usable value is closer to what was
+// asked for than silently keeping an unrelated old one.
+func clampIntSetting(key string, n int) int {
+	limits, ok := intSettingRanges[key]
+	if !ok {
+		return n
+	}
+	return min(max(n, limits.min), limits.max)
+}
+
+// clampIntSettings applies the same ranges to settings read from a
+// config file, which can say anything.
+func clampIntSettings(s *config.Settings) {
+	for key, field := range map[string]*int{
+		"chord_timeout_ms":             &s.ChordTimeoutMS,
+		"duplicate_number_padding":     &s.DuplicateNumberPadding,
+		"duplicate_count":              &s.DuplicateCount,
+		"duplicate_count_max":          &s.DuplicateCountMax,
+		"mail_imap_port":               &s.MailImapPort,
+		"trash_max_age_days":           &s.TrashMaxAgeDays,
+		"trash_quota_percent":          &s.TrashQuotaPercent,
+		"log_audit_journal_lines":      &s.LogAuditJournalLines,
+		"log_audit_follow_interval_ms": &s.LogAuditFollowIntervalMS,
+	} {
+		*field = clampIntSetting(key, *field)
+	}
+}
+
+// intOption builds a whole-number setting, limited to its own entry in
+// intSettingRanges.
 func intOption(key, label, help string, get func(*Root) int, set func(*Root, int)) optionSpec {
 	return optionSpec{
 		key:   key,
 		label: label,
-		help:  help,
+		help:  help + fmt.Sprintf("\n\nAllowed: %d to %d.", intSettingRanges[key].min, intSettingRanges[key].max),
 		value: func(r *Root) string { return strconv.Itoa(get(r)) },
 		apply: func(r *Root, v string) {
 			n, err := strconv.Atoi(v)
 			if err != nil {
 				return // see boolOption's own equivalent guard
 			}
-			set(r, n)
+			set(r, clampIntSetting(key, n))
 		},
 	}
 }
@@ -775,9 +818,6 @@ func optionCategories() []optionCategory {
 						"down to it instead of being rejected.",
 					func(r *Root) int { return r.settings.ChordTimeoutMS },
 					func(r *Root, n int) {
-						if n > chordTimeoutMaxMS {
-							n = chordTimeoutMaxMS
-						}
 						r.settings.ChordTimeoutMS = n
 						r.persistSetting("chord_timeout_ms", strconv.Itoa(n))
 					},
@@ -1129,18 +1169,6 @@ func optionCategories() []optionCategory {
 					func(r *Root, b bool) {
 						r.settings.RsyncCompress = b
 						r.persistSetting("rsync_compress", strconv.FormatBool(b))
-					},
-				),
-				boolOption("rsync_delete", "Delete extraneous files (--delete)",
-					"Rsync's own last-used \"also remove from Destination whatever no "+
-						"longer exists in Source\" flag. Off by default — this can permanently "+
-						"remove files at the destination, so it's never silently pre-enabled "+
-						"just because a previous run happened to use it.",
-					false,
-					func(r *Root) bool { return r.settings.RsyncDelete },
-					func(r *Root, b bool) {
-						r.settings.RsyncDelete = b
-						r.persistSetting("rsync_delete", strconv.FormatBool(b))
 					},
 				),
 				boolOption("rsync_dry_run", "Dry run (-n)",
@@ -2373,8 +2401,6 @@ func settingValueByKey(s config.Settings, key string) (string, bool) {
 		return strconv.FormatBool(s.RsyncArchive), true
 	case "rsync_compress":
 		return strconv.FormatBool(s.RsyncCompress), true
-	case "rsync_delete":
-		return strconv.FormatBool(s.RsyncDelete), true
 	case "rsync_dry_run":
 		return strconv.FormatBool(s.RsyncDryRun), true
 	case "sed_regex":

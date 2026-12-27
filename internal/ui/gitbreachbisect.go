@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/rivo/tview"
 
@@ -33,8 +32,8 @@ func (r *Root) openGitBreachBisectStart() {
 		return
 	}
 	r.openGitBreachRefPicker(good.Hash, func(bad string) {
-		r.runGitBreachBisect(func(ctx context.Context) (string, error) {
-			return git.BisectStart(ctx, r.gitBreach.Root, bad, good.Hash)
+		r.runGitBreachBisect(func(ctx context.Context, root string) (string, error) {
+			return git.BisectStart(ctx, root, bad, good.Hash)
 		})
 	})
 }
@@ -51,8 +50,8 @@ func (r *Root) openGitBreachBisectMark(verdict string) {
 	if !git.BisectInProgress(r.gitBreach.Root) {
 		return
 	}
-	r.runGitBreachBisect(func(ctx context.Context) (string, error) {
-		return git.BisectMark(ctx, r.gitBreach.Root, verdict)
+	r.runGitBreachBisect(func(ctx context.Context, root string) (string, error) {
+		return git.BisectMark(ctx, root, verdict)
 	})
 }
 
@@ -65,8 +64,8 @@ func (r *Root) openGitBreachBisectEnd() {
 	if !git.BisectInProgress(r.gitBreach.Root) {
 		return
 	}
-	r.runGitBreachBisect(func(ctx context.Context) (string, error) {
-		return git.BisectReset(ctx, r.gitBreach.Root)
+	r.runGitBreachBisect(func(ctx context.Context, root string) (string, error) {
+		return git.BisectReset(ctx, root)
 	})
 }
 
@@ -93,32 +92,28 @@ func (r *Root) openGitBreachBisectEnd() {
 // cancel before their own gitBreachSetDiffText. Without cancelling it
 // here too, that refresh lands moments later and quietly overwrites
 // the bisect status with whatever Files' own diff happens to be.
-func (r *Root) runGitBreachBisect(fn func(context.Context) (string, error)) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	out, err := fn(ctx)
-	if err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	if loadErr := r.panel.load(r.panel.path); loadErr != nil {
-		r.showTransientErrorOverOverlay(loadErr)
-	}
-	r.cancelGitBreachDiff()
-	r.gitBreachActivateDiffKey(gitBreachBisectDiffKey)
-	r.gitBreachSetDiffText(gitBreachBisectDiffKey, tview.Escape(out), "")
+func (r *Root) runGitBreachBisect(fn func(ctx context.Context, root string) (string, error)) {
+	var out string
+	r.runGitBreachAction("bisect", func(ctx context.Context, root string) error {
+		var err error
+		out, err = fn(ctx, root)
+		return err
+	}, func() {
+		r.cancelGitBreachDiff()
+		r.gitBreachActivateDiffKey(gitBreachBisectDiffKey)
+		r.gitBreachSetDiffText(gitBreachBisectDiffKey, tview.Escape(out), "")
 
-	// Another real, live-caught gap, same shape as
-	// toggleGitBreachBranchesTab's own fix: the Commits table keeps
-	// keyboard focus throughout every bisect action (start/good/bad/
-	// end all run from there), so refreshGitBreachHint's usual trigger
-	// (a focus change) never fires — the hint bar kept advertising
-	// "G"/"X"/"E" after a bisect had already ended, since
-	// gitBreachBisectAvailable (what the hint bar actually reads) had
-	// flipped back to true with nothing forcing a redraw of the hint
-	// bar itself.
-	r.refreshGitBreachHint()
+		// Another real, live-caught gap, same shape as
+		// toggleGitBreachBranchesTab's own fix: the Commits table keeps
+		// keyboard focus throughout every bisect action (start/good/bad/
+		// end all run from there), so refreshGitBreachHint's usual trigger
+		// (a focus change) never fires — the hint bar kept advertising
+		// "G"/"X"/"E" after a bisect had already ended, since
+		// gitBreachBisectAvailable (what the hint bar actually reads) had
+		// flipped back to true with nothing forcing a redraw of the hint
+		// bar itself.
+		r.refreshGitBreachHint()
+	})
 }
 
 // gitBreachBisectAvailable reports whether "B" should do anything

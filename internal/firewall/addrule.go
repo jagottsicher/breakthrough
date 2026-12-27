@@ -2,7 +2,8 @@ package firewall
 
 import (
 	"fmt"
-	"os"
+	"regexp"
+	"slices"
 )
 
 // NewRuleSpec is what the Firewall screen's own rule-builder form will
@@ -31,18 +32,39 @@ func (s NewRuleSpec) HasAnyPort() bool {
 	return s.PortFrom == 0 && s.PortTo == 0
 }
 
-// Validate reports the one thing every backend's own AddRuleCommand
-// needs true before it can build a real command line at all: a port
-// *range* has to actually be a range (From no greater than To), and a
-// single port (From == To) can never be expressed as "0" — 0 already
-// means "any port" (see HasAnyPort) — a real rule naming port 0
-// specifically is never what a filled-in form actually meant.
+// Validate reports what has to be true before any backend's own
+// AddRuleCommand can build a real command line at all: a port *range* has
+// to actually be a range (From no greater than To), and a single port
+// (From == To) can never be expressed as "0" — 0 already means "any port"
+// (see HasAnyPort) — a real rule naming port 0 specifically is never what
+// a filled-in form actually meant. Every free-text field also has to be
+// what it claims to be: the command line ends up in a root shell, where
+// anything else typed there would be run, not just rejected.
 func (s NewRuleSpec) Validate() error {
+	switch s.Protocol {
+	case "", "tcp", "udp":
+	default:
+		return fmt.Errorf("firewall: protocol %q: want tcp, udp, or none", s.Protocol)
+	}
+	for _, addr := range []string{s.Source, s.Destination} {
+		if addr == "" {
+			continue
+		}
+		if _, err := toIPNet(addr); err != nil {
+			return fmt.Errorf("firewall: %q is not an IP address or CIDR (like 192.168.1.0/24)", addr)
+		}
+	}
+	if s.Source != "" && s.Destination != "" && addrFamily(s.Source) != addrFamily(s.Destination) {
+		return fmt.Errorf("firewall: source %s and destination %s mix IPv4 and IPv6", s.Source, s.Destination)
+	}
+	if s.Interface != "" && !validInterface.MatchString(s.Interface) {
+		return fmt.Errorf("firewall: %q is not a valid interface name", s.Interface)
+	}
 	if s.HasAnyPort() {
 		return nil
 	}
-	if s.PortFrom <= 0 || s.PortTo <= 0 {
-		return fmt.Errorf("firewall: port %d-%d: a port must be 1-65535, or both 0 for \"any port\"", s.PortFrom, s.PortTo)
+	if s.PortFrom <= 0 || s.PortTo <= 0 || s.PortFrom > maxPort || s.PortTo > maxPort {
+		return fmt.Errorf("firewall: port %s: a port must be 1-65535, or both 0 for \"any port\"", portRangeArg(s.PortFrom, s.PortTo, "-"))
 	}
 	if s.PortFrom > s.PortTo {
 		return fmt.Errorf("firewall: port range %d-%d: the first port must not be greater than the second", s.PortFrom, s.PortTo)
@@ -50,11 +72,19 @@ func (s NewRuleSpec) Validate() error {
 	return nil
 }
 
+const maxPort = 65535
+
+// validInterface is Linux's own 15-character limit plus the characters
+// real interface names use ("br-lan", "eth0.10", "wg@home", iptables' own
+// "eth+" wildcard) — nothing a shell would give a meaning to.
+var validInterface = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:@+-]{0,14}$`)
+
 // IsSSHRelevant reports whether spec could plausibly affect an already
 // established SSH session to this host — the trigger
 // feature_ideas.txt's own "Selbstaussperr-Schutz" exists for: a rule
-// naming port 22 specifically, or one with no port restriction at all
-// (which blocks port 22 right along with everything else), and whose
+// naming port 22 or whatever port sshd really accepted this session on
+// (see sshPorts), or one with no port restriction at all (which blocks
+// those right along with everything else), and whose
 // own protocol isn't explicitly something other than tcp (SSH only
 // ever runs over tcp, so a rule pinned to "udp" specifically can never
 // touch it). Direction/Action aren't checked here — an Allow rule can
@@ -62,7 +92,7 @@ func (s NewRuleSpec) Validate() error {
 // for why not every relevant change is a Deny), and callers layering
 // this on top of a live SSH-session check of their own (see
 // RunningOverSSH) are what actually decides whether to arm the
-// rollback timer, not this function in isolation.
+// rollback, not this function in isolation.
 func (s NewRuleSpec) IsSSHRelevant() bool {
 	if s.Protocol != "" && s.Protocol != "tcp" {
 		return false
@@ -70,23 +100,26 @@ func (s NewRuleSpec) IsSSHRelevant() bool {
 	if s.HasAnyPort() {
 		return true
 	}
-	return s.PortFrom <= 22 && s.PortTo >= 22
+	return slices.ContainsFunc(sshPorts(), func(port int) bool {
+		return s.PortFrom <= port && port <= s.PortTo
+	})
 }
 
-// RunningOverSSH reports whether this breakthrough process is itself
-// running inside an active SSH session — SSH_CONNECTION or SSH_TTY set,
-// the same two variables `man ssh` documents sshd itself exporting into
-// every session it starts, checked here rather than via some heavier
-// /proc/self inspection since either one already being set is exactly
-// what "this terminal came in over SSH" means. The Firewall screen's
-// own Add-rule form (see IsSSHRelevant's own doc comment) only arms its
-// self-lockout rollback when this is true: an SSH-relevant rule applied
-// from a real, local console can never lock anyone out of an SSH
-// session that was never there to begin with, so arming a rollback
-// timer for it would just be unexplained, surprising behavior a local
-// admin never asked for.
-func RunningOverSSH() bool {
-	return os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != ""
+// SameMatch reports whether s and o apply to exactly the same traffic,
+// whatever they do with it — which is when ufw replaces one with the
+// other instead of adding a second rule.
+func (s NewRuleSpec) SameMatch(o NewRuleSpec) bool {
+	return s.withoutAction() == o.withoutAction()
+}
+
+func (s NewRuleSpec) withoutAction() NewRuleSpec {
+	s.Action = 0
+	for _, addr := range []*string{&s.Source, &s.Destination} {
+		if *addr == "0.0.0.0/0" || *addr == "::/0" {
+			*addr = ""
+		}
+	}
+	return s
 }
 
 // AddRuleCommand dispatches to whichever backend's own AddRuleCommand
@@ -126,10 +159,8 @@ func DeleteRuleCommand(backend Backend, spec NewRuleSpec) (string, error) {
 	}
 }
 
-// portRangeArg renders a port (or range) using sep between From and To
-// — "-" for ufw, ":" for iptables, the one place their own port-range
-// notations actually differ (see parsePortList/parseIPTablesPortSpec's
-// own doc comments for the read-side equivalent).
+// portRangeArg renders a port (or range) using sep between From and To —
+// ":" for both ufw and iptables, "-" in this app's own form and messages.
 func portRangeArg(from, to int, sep string) string {
 	if from == to {
 		return fmt.Sprintf("%d", from)

@@ -38,7 +38,7 @@ var helpText = strings.TrimLeft(`
   x   Cut            D     Remove permanently   I   Details sidebar
   v   Paste          u     Undo last rename     h   Compute hashes
   r   Rename         e     Edit                 k   Directory size
-  f   Find           E     Execute              M   Image metadata
+  f   Find           E     Execute              M   File metadata
   n   New tab        w     Close tab            l   Look
   s   Split view     @     Connect…             t   Tab switcher
   a   Select all     *     Invert selection     .   Toggle hidden
@@ -84,9 +84,9 @@ var helpText = strings.TrimLeft(`
   dereference, only the original link itself is removed afterward,
   never its target, however far away that lives.
 
-  Chords — a letter, then within about four seconds one more (see the
-  status bar's own shrinking countdown while one is pending, and the
-  button bar for what the second key can be). That timeout itself is
+  Chords — a letter, then within about four seconds one more (while one
+  is pending, the button bar shows a shrinking countdown and what the
+  second key can be). That timeout itself is
   "Chord timeout (ms)" under Options (Behavior, Miscellaneous),
   4000ms by default:
 
@@ -117,6 +117,7 @@ var helpText = strings.TrimLeft(`
                 ju Services screen (systemd service units, read-only) ·
                 jn Network Tools screen · jf Firewall screen (this
                 host's own actual rules) · jh Hardware Tools screen ·
+                jl Action Log screen (what breakthrough itself did) ·
                 js Sessions screen (local screen/tmux/zellij sessions) ·
                 jk SSH Keys screen (local key pairs under ~/.ssh) ·
                 jL Log Holepunch (same as plain "L" — see its own
@@ -140,7 +141,7 @@ var helpText = strings.TrimLeft(`
   own members cancels it too and says so, in a notice that clears
   itself after a few seconds — Escape, Ctrl+C, or a click elsewhere
   dismiss it early, but nothing needs to. Letting the chord itself
-  simply time out (the status bar's own countdown reaching empty)
+  simply time out (the countdown in the button bar reaching empty)
   cancels silently — that's "changed my mind", not a mistake worth a
   message.
 
@@ -275,9 +276,9 @@ var helpText = strings.TrimLeft(`
   or "gc") opens a dropdown to browse another machine over SFTP —
   muted for a local panel, a slow
   pulse toward a lighter green and back (never darker than at rest)
-  once connected. + New connection plus recent history in a table like
-  the tab switcher (bright green = active here, matte dimmer green =
-  worked before, red = used to work and just failed, plain/uncolored =
+  once connected. Recent history, cloud mounts (see their own section
+  below) and "+ New" in a table like the tab switcher (bright green =
+  active here, matte dimmer green = worked before, red = used to work and just failed, plain/uncolored =
   saved but never actually dialed — see "OK" below — a connection that
   failed its very first, real attempt isn't added to history at all,
   unlike one saved without ever trying; "x"/Delete or a row's own
@@ -292,8 +293,8 @@ var helpText = strings.TrimLeft(`
   the one keyboard stop for the whole label group (Left/Right skips
   straight from it to "✎"/"✕"; clicking anywhere across @/Host-IP
   still connects too). The Connect dialog itself has three buttons:
-  "Cancel", "OK" and "Connect" — OK is the default (Enter in any field
-  runs it) and only ever saves the typed Host/Port/User/Identifier/Tags
+  "Cancel", "OK" and "Connect" — OK is the default (Enter in Tags, the
+  last field, runs it) and only ever saves the typed Host/Port/User/Identifier/Tags
   into history, never dials; "Connect" actually attempts the
   connection. Opening the dialog via "+ New" or "✎" shows OK as the
   one to use for just saving (several connections can be prepared this
@@ -405,7 +406,7 @@ var helpText = strings.TrimLeft(`
   M   Load the selected file's own metadata: EXIF for images, plus PDF,
       Office Open XML (docx/xlsx/pptx), old binary Office (doc/xls/ppt),
       EPUB documents, and video containers (duration/codec/resolution,
-      needs ffmpeg)
+      needs ffmpeg). Local files only
 
   Click a path segment in the header to jump straight there; click the
   path itself to type a new one (Tab completes it, Enter goes); click
@@ -466,6 +467,24 @@ var helpText = strings.TrimLeft(`
   and Tab again moves focus back to the panel. A click anywhere in the
   sidebar that isn't one of its own click zones also focuses it, the
   same way.
+
+[::b]Cloud mounts ("@"/"gc", then "+ New")[::-]
+
+  Mounts cloud storage as an ordinary local directory, through the real
+  rclone, which has to be installed. "+ New" in the connection dropdown
+  asks for "SFTP connection" or "Cloud mount"; the latter needs a Remote
+  (one already set up in rclone, or "+ Create new remote cloud location"
+  for S3, WebDAV, FTP or Azure Blob Storage) and a Target directory,
+  empty or not there yet. "OK" only saves it, "Mount" also mounts it.
+
+  In the dropdown, a cloud mount's row is green while mounted. Enter
+  mounts it, or unmounts it; browse to the target yourself. "✎" edits it
+  while it isn't mounted, "⏏" unmounts it while it is. "✕" removes the
+  entry and also deletes the remote with its credentials from rclone's
+  own config, after asking; the files in the cloud stay.
+
+  A mount stays active after breakthrough exits, until you unmount it.
+  Deleting a file in it deletes it in the cloud.
 
 [::b]AI Consigliere ("gC")[::-]
 
@@ -540,8 +559,8 @@ var helpText = strings.TrimLeft(`
 
 [::b]Status bar (the bottom line, purely informational)[::-]
 
-  Left to right, whatever's actually staged or in flight (a pending
-  chord's countdown, a running Paste's progress, the clipboard's own
+  Left to right, whatever's actually staged or in flight (a running
+  Paste's progress, the clipboard's own
   contents, or a running "Remove orphaned labels" scan — see Options
   below), then the cursor row's own color label (a swatch plus its
   name, shown only while the cursor is on a labeled, labelable path) —
@@ -747,16 +766,19 @@ var helpText = strings.TrimLeft(`
   can't be safely guessed. The exact command is always shown for
   confirmation before it runs, via sudo through a real, attached
   terminal (sudo's own password prompt needs one). A rule that could
-  plausibly affect an already-established SSH session (naming port 22,
-  or leaving the port unrestricted) arms an automatic rollback if this
-  breakthrough process is itself running over SSH: unless confirmed with
-  "Keep this rule" within 30 seconds, the rule is reverted automatically
-  so a mistaken rule can never lock you out for good.
+  plausibly affect an already-established SSH session (naming port 22 or
+  the session's own port, or leaving the port unrestricted) reverts itself
+  if it is a deny or reject rule and this breakthrough process is itself
+  running over SSH: unless confirmed with "Keep this rule" within 30
+  seconds, the rules go back to what they were — even if the rule cut
+  your session off or you quit breakthrough in the meantime.
 
   "t" opens a form (Direction, Protocol, Port, Source, Destination,
   Interface) describing a hypothetical request and reports which rule —
   if any — actually decides it, in the same evaluation order the table
-  above already shows: no packet is ever sent, this is a pure evaluation
+  above already shows, for a new connection. If an earlier rule might
+  decide it first but that can't be told for certain, the answer says
+  so. No packet is ever sent, this is a pure evaluation
   over the rules already read for this screen. Works for every backend,
   including nftables, unlike "a": there is no command to build here, so
   none of nftables' own table/chain limitations apply. Shows the
@@ -1167,6 +1189,8 @@ var helpText = strings.TrimLeft(`
   focused (the row just above its header turns the same color as a
   focused input field while it is — Tab/Shift+Tab move focus to
   Filter/Time/Level/the timeline instead, see below).
+  All times are shown in local time; a timestamp without a time zone is
+  taken to be local already.
   The format of each file is detected automatically: JSON Lines;
   syslog RFC 3164/5424 (a classic "Mon _2 HH:MM:SS" or modern
   rsyslog's own ISO8601 timestamp, either one); Apache/nginx/CUPS's
@@ -1371,8 +1395,8 @@ var helpText = strings.TrimLeft(`
 [::b]SSH Keys screen ("jk")[::-]
 
   An inventory of this user's own local SSH key pairs under ~/.ssh, plus
-  a form to generate a new one. Copying a public key to a remote server
-  for passwordless access is later work, not part of this screen yet.
+  forms to generate a new one and to copy a public key to a server for
+  passwordless access.
 
   Up / Down         Move between key pairs
   r                 Re-scan ~/.ssh and re-check the running ssh-agent
@@ -1671,8 +1695,10 @@ var helpText = strings.TrimLeft(`
   that can permanently remove files at the destination, so it's shown
   in warning color the moment it's on, both in the toggle row and in
   the live preview below), and Dry run (-n, shows what would happen
-  without changing anything). Exclude takes comma-separated patterns,
-  each becoming its own --exclude=...; Extra flags appends any further
+  without changing anything). The toggles start out the way the last
+  run left them, except --delete: it always starts off, and running
+  with it on asks first, unless Dry run is on too. Exclude takes
+  comma-separated patterns, each becoming its own --exclude=...; Extra flags appends any further
   raw rsync flags verbatim, for anything the toggles above don't cover.
 
   The exact command about to run is shown live underneath, updating on
@@ -1687,8 +1713,8 @@ var helpText = strings.TrimLeft(`
   time if you start one — showing a live "rsync N%" percentage in the
   status bar instead, parsed from that same --info=progress2 output;
   only one background rsync runs at a time, a second one asked for
-  queues behind it the same way a second Paste already does. Ctrl+C/
-  Ctrl+Delete asks to cancel a running background rsync — and a
+  queues behind it the same way a second Paste already does. Ctrl+C
+  asks to cancel a running background rsync — and a
   running Compress/Extract, if one happens to be active too, both in
   the same confirmation — unaffected by whatever a concurrently
   running Paste's own Ctrl+C pause dialog (see "Paste conflicts"
@@ -1736,8 +1762,7 @@ var helpText = strings.TrimLeft(`
   switcher — which lists every tab's full directory, since the numbers
   themselves deliberately don't say what any tab holds. The context
   menu's own "Tabs" section reaches New tab, Close tab and the switcher
-  too. With only one tab open the strip is just a "+" — no numbers to
-  show yet, but still the one place to start.
+  too.
 
   Ctrl+1...Ctrl+0, Alt+1...Alt+0, and Ctrl+Tab/Ctrl+Shift+Tab each
   depend on the terminal actually reporting that key combination —
@@ -1928,9 +1953,9 @@ var helpText = strings.TrimLeft(`
 
   Creates one or more copies of the selection right beside it, each
   named by the current strategy — an ordinary Copy underneath (works on
-  a directory just as well as a file), never a Move. Guided, not
-  combined: the Strategy dropdown shows only the fields that strategy
-  actually uses, never all three strategies' own fields at once.
+  a directory just as well as a file), never a Move. Refused in a remote
+  tab and inside an archive. Guided, not combined: the Strategy
+  dropdown shows only the fields that strategy actually uses, never all three strategies' own fields at once.
 
   Target                 Read-only — what this Multiply run is for
   Strategy               Numbered (default): counts up from 1 until a
@@ -1969,10 +1994,8 @@ var helpText = strings.TrimLeft(`
   right now, given every field's current value.
 
   Whatever's chosen here becomes the new default shown next time (all
-  of the above, under Options → Duplicate) — the one
-  setting group in this whole app that adapts itself this way, per its
-  own explicit design. Only on actually pressing "Duplicate": editing a
-  field and then Cancel never touches the sticky default at all.
+  of the above, under Options → Duplicate). Only on actually pressing
+  "Duplicate": editing a field and then Cancel never touches the sticky default at all.
 
 [::b]Open with… (context menu, files only)[::-]
 
@@ -1996,14 +2019,14 @@ var helpText = strings.TrimLeft(`
   directory — into a new file right beside it, or, once a split is
   active, straight into the other pane's own directory instead (the
   same default Rsync/Compare Faultline already use), via a real external tool
-  (zip, tar, gzip, bzip2, xz, or zstd — never a reimplementation). Pick
+  (zip, tar, gzip, bzip2, xz, zstd, or 7z — never a reimplementation). Pick
   a Format, type an Output name (the extension is added automatically);
   the live Preview line shows exactly what will be created. Refuses a
   name that already exists at the destination rather than overwriting
   it.
 
   Whichever tool the chosen format needs (zip/unzip, tar, gzip, bzip2,
-  xz, zstd) has to actually be installed — a missing one reports
+  xz, zstd, 7z) has to actually be installed — a missing one reports
   exactly which, rather than a bare "command not found".
 
   The panel doing the selecting has to be local. The destination may be
@@ -2038,6 +2061,9 @@ var helpText = strings.TrimLeft(`
   errors), asks first, naming plainly that the fallback is a real,
   permanent delete, rather than either silently leaving the archive
   behind or deleting it without asking.
+
+  If a file or folder the archive would create at its top level already
+  exists in a local destination, Extract asks before overwriting it.
 
   Runs in the background exactly like Compress above — no terminal, a
   status bar spinner instead ("Uploading" too, once the destination is
@@ -2108,11 +2134,18 @@ var helpText = strings.TrimLeft(`
                           zero-byte source instead of replacing
                           something real with nothing — also applies
                           to every conflict
+  Inside two folders of the same name, these last two decide file by
+  file, and keep whatever only exists at the destination.
 
   Everything else in the Paste keeps copying/moving in the background
   while this dialog is open — a conflict found before this one is
   answered queues behind it instead of opening a second dialog on top,
   shown as "(N more waiting)" right in this one's own message.
+
+  An overwritten local file or directory is only given up once its
+  replacement is complete; if that fails or is cancelled, the old one is
+  still there. Replacing a directory with something from inside it is
+  refused. Sockets and devices can't be copied.
 
   Ctrl+C pauses the whole Paste, dialog open or not — replacing this
   conflict dialog (or, with none open, just the status bar's own
@@ -2133,10 +2166,10 @@ var helpText = strings.TrimLeft(`
   running, no pause step at all.
 
   Whatever's currently on the clipboard shows two ways: every row it
-  holds gets a full-row grey tint (a lighter shade for Cut than Copy),
+  holds gets a full-row tint (bluish for Copy, pinkish for Cut),
   across every open tab showing that row, not just the one Copy/Cut
   was pressed in; and the status bar names it — "Copy: 3 files, 1
-  dir ✕" — right after the chord countdown's own spot, its own "✕"
+  dir ✕" — at the left end of the line, its own "✕"
   clickable to clear the clipboard outright. Pressing "c"/"x" again on
   the exact same selection already on the clipboard does the same —
   "mc" clears regardless of whatever's currently selected. Once Paste

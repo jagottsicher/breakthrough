@@ -323,7 +323,8 @@ release:
     ./breakthrough
     ```
 
-    Verify a download against `checksums.txt` with `sha256sum -c`.
+    Verify a download against `checksums.txt` with
+    `sha256sum --ignore-missing -c checksums.txt`.
   footer: |
     ---
 

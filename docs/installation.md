@@ -131,8 +131,8 @@ packages deliberately stay inside their own prefix.
 
 ### `.tar.gz`
 
-The archive contains the binary plus `LICENSE`, `NOTICE` and
-`README.md`. Nothing is placed anywhere for you — where the binary goes
+The archive contains the binary, the manual page (`breakthrough.1.gz`),
+`LICENSE`, `NOTICE` and `README.md`. Nothing is placed anywhere for you — where the binary goes
 is your choice (`/usr/local/bin` and `~/.local/bin` are the usual two).
 No `/etc/breakthrough` is created; breakthrough runs perfectly well
 without one, falling back to its built-in defaults, and the Options
@@ -152,21 +152,38 @@ breakthrough was installed:
 |---|---|---|
 | `~/.config/breakthrough/config` | you change a setting, or use "Edit config file" | your own settings, overriding the system tier |
 | `~/.config/breakthrough/colorschemes/` | you use "New color scheme" | your own color schemes |
+| `~/.config/breakthrough/connections.json` | you save or make a remote connection | connection history, without passwords (mode `0600`) |
+| `~/.config/breakthrough/cloudmounts.json` | you add a cloud mount | the list of cloud mounts; their credentials are in rclone's own config |
+| `~/.config/breakthrough/apikeys.json` | you store an API key for the AI Consigliere | the keys, encrypted under your passphrase |
+| `~/.config/breakthrough/consigliere-system-prompt.txt` | you edit the system prompt | the prompt |
+| `~/.config/breakthrough/rename-presets/` | you save a Batch rename preset | one JSON file per preset |
 | `~/.local/state/breakthrough/tabs` | you quit cleanly | which tabs and split were open, for the next start (mode `0600`) |
 | `~/.local/state/breakthrough/crash.log` | a recovered panic occurs | the panic and its traceback, for a bug report |
 | `~/.local/state/breakthrough/debug.log` | you pass `--debug` | everything the program writes to stderr that run |
-| `~/.local/share/breakthrough/trash/` | you first move something to the trash | the persistent trash, with `files/` and `info/` subdirectories |
-| `$XDG_RUNTIME_DIR/breakthrough/trash/` | as above, with `trash_persistent = false` | the session-scoped trash, discarded when your login session ends |
+| `~/.local/state/breakthrough/labels.json` | you set a color label | which path has which label |
+| `~/.local/state/breakthrough/messages.json` | a notification arrives | the message history |
+| `~/.local/state/breakthrough/operations.json` | a background job finishes | the list of finished jobs |
+| `/var/log/breakthrough/breakthrough.log`, or `~/.local/state/breakthrough/breakthrough.log` if that isn't writable | you turn the activity log on | the activity log |
+| `~/.cache/breakthrough/logaudit/` | you open remote log files in Log Holepunch | a cache of them, 20GB at most by default |
+| `~/.local/share/breakthrough/mounts/<user>/` | you add a cloud mount | the directories cloud storage is mounted on |
+| `~/.local/share/breakthrough/trash/<user>/` | you first move something to the trash | the persistent trash, with `files/` and `info/` subdirectories |
+| `$XDG_RUNTIME_DIR/breakthrough/trash/<user>/<session>/` | as above, with `trash_persistent = false` | the session-scoped trash, discarded when your login session ends |
 
-`$XDG_CONFIG_HOME`, `$XDG_STATE_HOME` and `$XDG_DATA_HOME` are honored
-where set, and the paths above are what those default to when they
-aren't.
+`$XDG_CONFIG_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and
+`$XDG_CACHE_HOME` are honored where set, and the paths above are what
+those default to when they aren't. Without `$XDG_RUNTIME_DIR`, the
+session-scoped trash goes into the system's temporary directory.
 
 breakthrough also appends to your shell history file — `$HISTFILE` where
 set, `~/.bash_history` otherwise — for commands run in its own command
-line, so they show up in your normal shell history too.
+line, so they show up in your normal shell history too. It adds host keys
+you trust to `~/.ssh/known_hosts`, and puts key pairs you generate into
+`~/.ssh`.
 
-Nothing is written outside these paths, and nothing phones home.
+Apart from what you do with it yourself, nothing is written outside
+these paths. Nothing phones home: breakthrough only uses the network for
+features you set up or start, such as remote connections, cloud mounts,
+an IMAP mailbox, or the AI Consigliere.
 
 ## System-wide defaults for administrators
 
@@ -198,14 +215,25 @@ None of them is required to start; each only affects one feature:
 |---|---|---|
 | `find`, `grep` | Search | Search is unusable — these are effectively required in practice |
 | `locate` | faster indexed filename search | Search falls back to `find` |
-| `zgrep`, `zipgrep` | searching inside gzip/zip files | those archives are skipped |
+| `gzip`, `bzip2`, `xz` | searching inside files and tar archives compressed that way | those files are skipped; zip and plain tar archives are searched without any extra tool |
 | `sed` | Sed Replace | that dialog can't run |
 | `du`, `df` | directory sizes, status-bar disk usage | those readings are omitted |
 | `tail` | "Tail -f" | that menu entry can't run |
 | `pdftoppm` ([poppler-utils](https://poppler.freedesktop.org/)) | rendering PDF pages as images | PDFs open as extracted text instead, still fully in Go |
 | [`mpv`](https://mpv.io/) | full-screen video playback (Look), and the video thumbnail in the Details sidebar | video files show no preview at all — install mpv for either |
-| `7z` (p7zip) | browsing into `.7z` archives | `.7z` files are opened like any other regular file instead |
-| `unrar` | browsing into `.rar` archives | `.rar` files are opened like any other regular file instead |
+| `7z` (p7zip) | browsing, creating and extracting `.7z` archives | `.7z` files are opened like any other regular file instead |
+| `unrar` | browsing and extracting `.rar` archives | `.rar` files are opened like any other regular file instead |
+| `zip`, `unzip`, `tar`, `gzip`, `bzip2`, `xz`, `zstd` | Compress and Extract; each format needs its own | Compress and Extract name the missing tool; browsing zip and tar archives still works |
+| `rsync` | Rsync | that dialog can't run anything |
+| `ssh` | direct SSH shells, Terminals, copying an SSH key | those can't connect; browsing over SFTP needs no `ssh` |
+| `ssh-keygen` | generating SSH keys | that form can't run |
+| [`rclone`](https://rclone.org/) and FUSE | cloud mounts | that dialog refuses to open |
+| `git` | Git Breach, git status in the status bar and Details | no git status; Git Breach refuses to open |
+| `gh`, `git-flow` | pull-request icons, git-flow features in Git Breach | those extras are missing |
+| `ffprobe` (ffmpeg) | video metadata (`M`) | an error says that it is missing |
+| `findmnt` | Mounts, cloud mounts | the Mounts screen shows an error, and cloud mounts can't be mounted, unmounted or removed |
+| `systemctl`, `journalctl` | Services, the systemd journal in Log Holepunch | those are unavailable |
+| `screen`, `tmux`, `zellij` | Sessions | only the installed ones are listed |
 | `bat`, `less`, `$PAGER` | `pager = external` | only relevant if you set that; the built-in viewer needs nothing |
 
 Image viewing, syntax highlighting, PDF text extraction and hashing are
@@ -260,6 +288,7 @@ sudo zypper remove breakthrough     # openSUSE — also removes /usr/bin/brk
 brew uninstall breakthrough         # Homebrew
 sudo rm /usr/local/bin/breakthrough # tar.gz install
 sudo rm -f /usr/local/bin/brk        # tar.gz install, only if you created the alias
+sudo rm -f /usr/local/share/man/man1/breakthrough.1.gz # tar.gz install
 ```
 
 `apt purge breakthrough` instead of `apt remove` also drops
@@ -281,14 +310,33 @@ until you remove it explicitly: find it with `rpm -qa 'gpg-pubkey*'`
 (`rpm -qi` on a candidate shows "breakthrough package signing" as the
 summary) and remove that one package.
 
-All of that leaves your own files alone. To remove those too:
+All of that leaves your own files alone. To remove those too, first
+unmount every cloud mount, if you use any. They stay mounted after
+breakthrough exits, by default below
+`~/.local/share/breakthrough/mounts`, and deleting that directory while
+something is mounted there **deletes the files in your cloud storage**.
+This must not list anything below it:
 
 ```sh
-rm -rf ~/.config/breakthrough ~/.local/state/breakthrough ~/.local/share/breakthrough
+mount | grep -e rclone -e /breakthrough/
 ```
 
-The middle one is only the saved tab layout; the last one contains your
-trash, so check it first if you might still want something out of it.
+`fusermount -u <directory>` (`umount <directory>` on macOS) unmounts
+whatever it still lists. Only then:
+
+```sh
+rm -rf --one-file-system ~/.config/breakthrough ~/.local/state/breakthrough \
+       ~/.cache/breakthrough ~/.local/share/breakthrough
+```
+
+`--one-file-system` makes GNU `rm` skip anything still mounted. macOS and
+the BSDs may not have that option; leave it out there, and rely on the
+check above.
+
+This deletes your settings, saved connections, stored API keys, rename
+presets, color labels, message history and saved tabs, and everything
+still in the trash. Look through the trash first if you might want
+something out of it.
 
 ## Troubleshooting
 

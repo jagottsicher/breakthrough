@@ -59,7 +59,7 @@ func TestArchiveMemberMatchesGlobIgnoresDirComponent(t *testing.T) {
 
 func TestArchiveMemberMatchesDirectoryTrailingSlash(t *testing.T) {
 	// A directory member ("dir/blib/abcdefg/blubber/", trailing slash —
-	// see listArchiveMembers) must still match on its own real name,
+	// see archiveMember) must still match on its own real name,
 	// not get defeated by the slash itself.
 	if !archiveMemberMatches("dir/blib/abcdefg/blubber/", "blubber", ModeKeyword, false) {
 		t.Error("want a directory member's own trailing slash stripped before matching")
@@ -107,7 +107,7 @@ func TestFindArchiveArgsIgnoreDirsAddsPruneClauseAheadOfExtensions(t *testing.T)
 	got := findArchiveArgs("/home/jens", []string{".git", "node_modules"}, false, false)
 	want := []string{
 		"/home/jens",
-		"(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
+		"-mindepth", "1", "(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
 		"(", "-iname", "*.zip",
 		"-o", "-iname", "*.tar",
 		"-o", "-iname", "*.tar.gz",
@@ -176,7 +176,7 @@ func makeZipFixture(t *testing.T, dir, name string, members ...string) string {
 // makeTarGzFixture creates dir/name.tar.gz with the given member names
 // (each an empty regular-file entry), via the archive/tar + compress/
 // gzip stdlib — no real tar binary needed to *create* the fixture, only
-// to list it later (see listArchiveMembers), the same split
+// to list it later (see walkArchive), the same split
 // runner_test.go's own TestRunContentSearchGzip already relies on for
 // gzip.
 func makeTarGzFixture(t *testing.T, dir, name string, members ...string) string {
@@ -207,7 +207,6 @@ func makeTarGzFixture(t *testing.T, dir, name string, members ...string) string 
 
 func TestRunIncludeArchivesFindsZipMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "unzip")
 	dir := fixtureTree(t) // also has apple.txt/apricot.txt/banana.log/sub/cherry.txt — real files sharing the same search
 	zipPath := makeZipFixture(t, dir, "docs.zip", "readme.txt", "notes/abcdefg.txt", "unrelated.log")
 
@@ -236,7 +235,6 @@ func TestRunIncludeArchivesFindsZipMember(t *testing.T) {
 // tar.gz is being listed.
 func TestRunIncludeArchivesReportsOpenedArchiveAsProgress(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "unzip")
 	dir := t.TempDir()
 	zipPath := makeZipFixture(t, dir, "docs.zip", "abcdefg.txt")
 
@@ -270,7 +268,6 @@ func TestRunIncludeArchivesReportsOpenedArchiveAsProgress(t *testing.T) {
 
 func TestRunIncludeArchivesFindsTarGzMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	dir := t.TempDir()
 	tarPath := makeTarGzFixture(t, dir, "backup.tar.gz", "readme.txt", "inner/cdeabc123.help")
 
@@ -288,7 +285,6 @@ func TestRunIncludeArchivesFindsTarGzMember(t *testing.T) {
 
 func TestRunIncludeArchivesCombinesWithRealFileMatches(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "unzip")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "abcreal.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -344,7 +340,6 @@ func TestRunIncludeArchivesOffByDefaultLeavesArchivesUnopened(t *testing.T) {
 // it might still be mid-listing.
 func TestRunCancelStopsPromptlyWithArchives(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "unzip")
 	dir := t.TempDir()
 	for i := 0; i < 20; i++ {
 		makeZipFixture(t, dir, fmt.Sprintf("a%d.zip", i), "abcdefg.txt")

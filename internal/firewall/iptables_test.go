@@ -28,10 +28,7 @@ COMMIT
 `
 
 func TestParseIPTablesSave(t *testing.T) {
-	rules, err := ParseIPTablesSave(realIPTablesSave)
-	if err != nil {
-		t.Fatalf("ParseIPTablesSave: %v", err)
-	}
+	rules := ParseIPTablesSave(realIPTablesSave)
 	// 4 INPUT rules + 1 OUTPUT rule; FORWARD and the *nat table excluded.
 	if len(rules) != 5 {
 		t.Fatalf("got %d rules, want 5: %+v", len(rules), rules)
@@ -183,5 +180,65 @@ func TestIPTablesDeleteRuleCommandUsesTheDeleteFlag(t *testing.T) {
 	want := strings.Replace(add, "-A INPUT", "-D INPUT", 1)
 	if del != want {
 		t.Errorf("IPTablesDeleteRuleCommand = %q, want %q", del, want)
+	}
+}
+
+func iptablesInput(rules ...string) []Rule {
+	return AnnotateShadows(ParseIPTablesSave("*filter\n-A INPUT " + strings.Join(rules, "\n-A INPUT ") + "\nCOMMIT\n"))
+}
+
+// TestParseIPTablesSaveEstablishedRuleShadowsNothing pins the most common
+// rule of all: "accept established connections" is not "accept everything".
+func TestParseIPTablesSaveEstablishedRuleShadowsNothing(t *testing.T) {
+	rules := iptablesInput(
+		"-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+		"-p tcp -m tcp --dport 22 -j DROP",
+	)
+	if rules[0].State != "established,related" || rules[0].Partial {
+		t.Errorf("rule[0] = %+v, want its connection state understood", rules[0])
+	}
+	if rules[1].ShadowedByOrder != 0 {
+		t.Error("the DROP is marked unreachable, but it decides every new connection")
+	}
+	if v := Simulate(rules, denySSH); !v.Found || v.Rule.Order != 2 || len(v.Maybe) != 0 {
+		t.Errorf("Simulate = %+v, want rule #2 without any doubt", v)
+	}
+}
+
+func TestParseIPTablesSaveMultiport(t *testing.T) {
+	rules := iptablesInput("-p tcp -m multiport --dports 80,8000:8010 -j ACCEPT")
+	if len(rules) != 2 || rules[0].PortFrom != 80 || rules[1].PortFrom != 8000 || rules[1].PortTo != 8010 {
+		t.Errorf("got %+v, want one rule for 80 and one for 8000-8010", rules)
+	}
+}
+
+func TestParseIPTablesSaveTargetsAndConditions(t *testing.T) {
+	cases := []struct {
+		rule        string
+		wantAction  Action
+		wantPartial bool
+	}{
+		{"-j LOG --log-prefix \"in -j ACCEPT \"", ActionLog, true},
+		{"-p tcp -m tcp --dport 22 -j f2b-sshd", ActionOther, true},
+		{"! -s 10.0.0.0/8 -j DROP", ActionDeny, true},
+		{"-m limit --limit 3/min -j ACCEPT", ActionAllow, true},
+		{"-p tcp -m tcp --sport 22 -j ACCEPT", ActionAllow, true},
+		{"-p tcp -m comment --comment \"-j DROP me\" -j ACCEPT", ActionAllow, false},
+		{"-p all -j ACCEPT", ActionAllow, false},
+	}
+	for _, c := range cases {
+		r := iptablesInput(c.rule)[0]
+		if r.Action != c.wantAction || r.Partial != c.wantPartial {
+			t.Errorf("%s: action %v, partial %v; want %v, %v", c.rule, r.Action, r.Partial, c.wantAction, c.wantPartial)
+		}
+		if r.Source != "" || (r.PortFrom != 0 && !strings.Contains(c.rule, "--dport")) || r.Protocol == "all" {
+			t.Errorf("%s: %+v claims a restriction the rule doesn't have", c.rule, r)
+		}
+	}
+}
+
+func TestIPTablesAddRuleCommandRefusesIPv6(t *testing.T) {
+	if _, err := IPTablesAddRuleCommand(NewRuleSpec{Source: "2001:db8::1"}); err == nil {
+		t.Error("iptables can't take an IPv6 address, want a refusal")
 	}
 }

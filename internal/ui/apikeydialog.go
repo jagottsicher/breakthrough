@@ -324,7 +324,7 @@ func (r *Root) newAPIKeyDialogLayout() *tview.Flex {
 
 func (r *Root) setAPIKeyDialogStatus(text string, color tcell.Color) {
 	r.apiKeyDialogStatus.SetTextColor(color)
-	r.apiKeyDialogStatus.SetText(text)
+	r.apiKeyDialogStatus.SetText(tview.Escape(text))
 }
 
 // cancelAPIKeyDialog closes the dialog, clearing whatever was typed —
@@ -414,6 +414,11 @@ func (r *Root) runAPIKeyDialogSetKey() {
 	}
 
 	if err := r.apiKeySession.Set(r.apiKeyDialogProvider, value); err != nil {
+		if errors.Is(err, apikey.ErrStoreChanged) {
+			// Another instance's store is in place now and this session is
+			// locked again: back to the passphrase, then the key once more.
+			r.rebuildAPIKeyDialogFields(apiKeyDialogStepPassphrase)
+		}
 		r.setAPIKeyDialogStatus(err.Error(), r.theme.CriticalText)
 		return
 	}

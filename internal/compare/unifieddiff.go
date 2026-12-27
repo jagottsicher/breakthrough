@@ -20,7 +20,29 @@ type FileDiff struct {
 // the identical reason (a rename's own "a/X" is rarely what the user
 // wants to read as "the file", and a plain modification has X == Y
 // anyway).
-var unifiedDiffFileHeader = regexp.MustCompile(`^diff --git a/.* b/(.*)$`)
+//
+// Git puts a path in quotes, C-style escaped, as soon as it contains
+// anything beyond plain ASCII — each side on its own, so either one may
+// be quoted (see unifiedDiffFilePath).
+var unifiedDiffFileHeader = regexp.MustCompile(`^diff --git "?a/.* (b/.*|"b/.*")$`)
+
+// unifiedDiffFilePath extracts Y from a file header line, unquoted.
+func unifiedDiffFilePath(line string) (path string, ok bool) {
+	m := unifiedDiffFileHeader.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	path = m[1]
+	if strings.HasPrefix(path, `"`) {
+		// Git's escapes (\303, \t, \", ...) are all ones Go knows too.
+		if unquoted, err := strconv.Unquote(path); err == nil {
+			path = unquoted
+		} else {
+			path = strings.Trim(path, `"`)
+		}
+	}
+	return strings.TrimPrefix(path, "b/"), true
+}
 
 // unifiedDiffHunkHeader matches a "@@ -a,b +c,d @@" hunk marker —
 // everything after the closing "@@" (a function name git sometimes
@@ -77,10 +99,10 @@ func ParseUnifiedDiff(diff string) []FileDiff {
 	}
 
 	for _, line := range strings.Split(diff, "\n") {
-		if m := unifiedDiffFileHeader.FindStringSubmatch(line); m != nil {
+		if path, ok := unifiedDiffFilePath(line); ok {
 			flushHunk()
 			inHunk = false
-			files = append(files, FileDiff{Path: m[1]})
+			files = append(files, FileDiff{Path: path})
 			cur = &files[len(files)-1]
 			continue
 		}

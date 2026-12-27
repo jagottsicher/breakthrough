@@ -2,6 +2,7 @@ package viewer
 
 import (
 	"encoding/csv"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -46,6 +47,13 @@ func CSVDelimiterFor(path string) (delim rune, ok bool) {
 // with empty cells rather than kept at its own shorter length — every
 // rendered row always has exactly as many columns as the widest one
 // did, so nothing downstream needs to special-case a short line.
+//
+// Every row is padded to its column's widest cell, so one enormous cell
+// (a JSON blob, or a stray quote swallowing the rest of the file) would
+// otherwise multiply with the number of rows into gigabytes of blanks.
+// Cells wider than maxCSVCellWidth are therefore shortened, and a table
+// that would still be too large to be worth padding is refused with an
+// error, which the caller already answers with plain text.
 func FormatCSVTable(content string, delim rune) (string, error) {
 	r := csv.NewReader(strings.NewReader(content))
 	r.Comma = delim
@@ -74,10 +82,20 @@ func FormatCSVTable(content string, delim rune) (string, error) {
 	widths := make([]int, cols)
 	for _, row := range records {
 		for i, cell := range row {
+			cell = shortenCSVCell(cell)
+			row[i] = cell
 			if w := utf8.RuneCountInString(cell); w > widths[i] {
 				widths[i] = w
 			}
 		}
+	}
+
+	rowWidth := 0
+	for _, w := range widths {
+		rowWidth += w + 2
+	}
+	if int64(rowWidth)*int64(len(records)) > maxCSVTableSize {
+		return "", fmt.Errorf("table too large to align: %d rows of %d columns", len(records), cols)
 	}
 
 	var b strings.Builder
@@ -95,4 +113,25 @@ func FormatCSVTable(content string, delim rune) (string, error) {
 		b.WriteString("\n")
 	}
 	return b.String(), nil
+}
+
+// maxCSVCellWidth/maxCSVTableSize bound FormatCSVTable's own output, in
+// characters: the widest a single cell is shown, and the largest whole
+// table (a few times DefaultPreviewLimit, the most content it is given).
+const (
+	maxCSVCellWidth = 200
+	maxCSVTableSize = 4 * DefaultPreviewLimit
+)
+
+// shortenCSVCell cuts cell to maxCSVCellWidth characters, marked with an
+// ellipsis.
+func shortenCSVCell(cell string) string {
+	if len(cell) <= maxCSVCellWidth { // bytes: never fewer than characters
+		return cell
+	}
+	runes := []rune(cell)
+	if len(runes) <= maxCSVCellWidth {
+		return cell
+	}
+	return string(runes[:maxCSVCellWidth-1]) + "…"
 }

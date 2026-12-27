@@ -84,10 +84,21 @@ type Writer struct {
 // that here would just be a second, competing implementation of
 // something the OS already provides for free once the file lives in a
 // real log directory.
+//
+// The log names every file worked on and every command run, so it is
+// readable by its owner only. A log an older version left readable for
+// everyone is narrowed to that too. Any other existing permissions stay
+// as they are: 0640, say, is an administrator's own choice that lets a
+// log-reading group in.
 func OpenWriter(path string) (*Writer, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
+	}
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o007 != 0 {
+		// Best-effort: it fails on a file somebody else owns, whose
+		// permissions are then theirs to decide.
+		_ = f.Chmod(info.Mode().Perm() &^ 0o077)
 	}
 	return &Writer{f: f}, nil
 }

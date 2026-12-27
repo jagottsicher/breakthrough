@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
@@ -199,19 +200,104 @@ func remotePathOverlaps(src, dst string) bool {
 // a remote dst, or two different remote connections) can never overlap
 // by construction — a path on one has no meaning on the other — so this
 // only ever does real work for a same-machine transfer: both local, or
-// the same live remote Client value on both ends (comparable directly,
-// since every real implementation is a pointer — see
-// runRemotePaste's own doc comment for the identical comparison it
-// already made for its own same-connection fast path).
+// the same live remote Client value on both ends, or two connections to
+// the same account (one server open in two tabs — see sameServer).
 func pasteOverlaps(job *pasteJob, src, dst string) bool {
 	switch {
 	case job.srcClient == nil && job.destClient == nil:
 		return fsops.Overlaps(src, dst)
-	case job.srcClient != nil && job.srcClient == job.destClient:
+	case job.srcClient != nil && (job.srcClient == job.destClient || job.sameServer):
 		return remotePathOverlaps(src, dst)
 	default:
 		return false
 	}
+}
+
+// sameServer reports whether a and b, the clients of two tabs, are
+// connected to the same account on the same machine.
+func (r *Root) sameServer(a, b remotefs.Client) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	connA, okA := r.connectionOf(a)
+	connB, okB := r.connectionOf(b)
+	return okA && okB && strings.EqualFold(connA.Host, connB.Host) && connA.User == connB.User &&
+		sftpPort(connA) == sftpPort(connB)
+}
+
+func sftpPort(c remotefs.Connection) int {
+	if c.Port == 0 {
+		return 22 // see remotefs.Connection.Port
+	}
+	return c.Port
+}
+
+func (r *Root) connectionOf(client remotefs.Client) (conn remotefs.Connection, ok bool) {
+	r.forEachTab(func(p *Panel) {
+		if p.remote == client {
+			conn, ok = p.remoteConn, true
+		}
+	})
+	return conn, ok
+}
+
+// overlapsThroughAlias catches what sameServer can't see: one machine
+// reached under two different host names or users. If the paths overlap
+// and src looks exactly the same through the destination's own
+// connection, it is taken to be the same file, since the price of
+// guessing wrong the other way is losing it.
+func overlapsThroughAlias(job *pasteJob, src, dst string) bool {
+	if job.srcClient == nil || job.destClient == nil || job.srcClient == job.destClient {
+		return false
+	}
+	if !remotePathOverlaps(src, dst) && !remotePathOverlaps(dst, src) {
+		return false
+	}
+	here, err := job.srcClient.Lstat(src)
+	if err != nil {
+		return false
+	}
+	there, err := job.destClient.Lstat(src)
+	return err == nil && here.Type == there.Type && here.Size == there.Size && here.ModTime.Equal(there.ModTime)
+}
+
+// remove removes p, a single file.
+func (s transferSide) remove(p string) error {
+	if s.client == nil {
+		return os.Remove(p)
+	}
+	return s.client.Remove(p)
+}
+
+func (s transferSide) rename(oldPath, newPath string) error {
+	if s.client == nil {
+		return os.Rename(oldPath, newPath)
+	}
+	return s.client.Rename(oldPath, newPath)
+}
+
+func (s transferSide) chmod(p string, mode os.FileMode) error {
+	if s.client == nil {
+		return os.Chmod(p, mode)
+	}
+	return s.client.Chmod(p, mode)
+}
+
+// tempSibling is a fresh, hidden name in p's own directory.
+func (s transferSide) tempSibling(p string) string {
+	name := fmt.Sprintf(".breakthrough-%016x", rand.Uint64())
+	if s.client == nil {
+		return filepath.Join(filepath.Dir(p), name)
+	}
+	return path.Join(path.Dir(p), name)
+}
+
+// removeEmptyDir removes p, a directory the caller knows to be empty.
+func (s transferSide) removeEmptyDir(p string) error {
+	if s.client == nil {
+		return os.Remove(p)
+	}
+	return s.client.RemoveDirectory(p)
 }
 
 func (s transferSide) open(p string) (io.ReadCloser, error) {
@@ -425,15 +511,12 @@ var runPasteTransferItem = pasteTransferItem
 // side is remote (see remotefs.Dial's own UseConcurrentWrites doc
 // comment for the real, user-reported slowness this exists to fix).
 //
-// A copy error truncates dest to empty before returning it, rather
-// than leaving whatever partial write is already sitting there:
-// concurrent writes can otherwise leave a "hole" instead of a clean
-// truncation on failure — a later chunk at a higher offset landing
-// before an earlier one that then fails, leaving a file with the
-// *right* final size but silently missing data partway through,
-// rather than obviously, visibly incomplete the way a sequential
-// failure always was. Best-effort: Truncate failing too just means
-// leaving whatever's there, no worse than before this existed.
+// The content goes to a temporary name next to destPath first and only
+// takes destPath's place once it is complete: a transfer that fails
+// halfway must neither cost the user the file that was there before, nor
+// leave a partial one under the real name. Concurrent writes make the
+// latter worse than it sounds — a failed one can have the *right* final
+// size with a hole in the middle.
 func pasteTransferFile(src, dest transferSide, srcPath, destPath string, onBytes func(int64)) error {
 	r, err := src.open(srcPath)
 	if err != nil {
@@ -441,19 +524,70 @@ func pasteTransferFile(src, dest transferSide, srcPath, destPath string, onBytes
 	}
 	defer func() { _ = r.Close() }()
 
-	w, err := dest.create(destPath)
+	old, isNew, err := dest.statOrNotExist(destPath)
 	if err != nil {
 		return err
 	}
+	if !isNew && old.IsDir() {
+		return fmt.Errorf("%s is a directory", destPath)
+	}
 
-	if err := transferWithProgress(src, dest, r, w, onBytes); err != nil {
-		if t, ok := w.(interface{ Truncate(int64) error }); ok {
-			_ = t.Truncate(0)
+	tmp := dest.tempSibling(destPath)
+	if err := writeNewFile(src, dest, r, tmp, old, onBytes); err != nil {
+		_ = dest.remove(tmp)
+		return err
+	}
+	if !isNew {
+		return dest.swapIn(tmp, destPath)
+	}
+	if err := dest.rename(tmp, destPath); err != nil {
+		_ = dest.remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// writeNewFile streams r into the new file tmp. If tmp is about to replace
+// old, it gets old's permissions before any content: it must not be
+// readable by more people than old was.
+func writeNewFile(src, dest transferSide, r io.Reader, tmp string, old os.FileInfo, onBytes func(int64)) error {
+	w, err := dest.create(tmp)
+	if err != nil {
+		return err
+	}
+	if old != nil && old.Mode()&os.ModeSymlink == 0 && old.Mode().Perm() != 0 {
+		if err := dest.chmod(tmp, old.Mode()); err != nil {
+			_ = w.Close()
+			return err
 		}
+	}
+	if err := transferWithProgress(src, dest, r, w, onBytes); err != nil {
 		_ = w.Close()
 		return err
 	}
 	return w.Close()
+}
+
+// swapIn replaces destPath with the finished file tmp. remotefs.Client's
+// Rename never overwrites, so the old file steps aside first and comes
+// back if the second rename fails.
+func (s transferSide) swapIn(tmp, destPath string) error {
+	old := s.tempSibling(destPath)
+	if err := s.rename(destPath, old); err != nil {
+		_ = s.remove(tmp)
+		return err
+	}
+	if err := s.rename(tmp, destPath); err != nil {
+		_ = s.remove(tmp)
+		if undoErr := s.rename(old, destPath); undoErr != nil {
+			return fmt.Errorf("%w (the previous version is now %s)", err, old)
+		}
+		return err
+	}
+	if err := s.remove(old); err != nil {
+		return fmt.Errorf("replaced %s, but could not delete its previous version %s: %w", destPath, old, err)
+	}
+	return nil
 }
 
 // transferWithProgress moves r's content into w, reporting the

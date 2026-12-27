@@ -35,6 +35,12 @@ env:
 permissions:
   contents: write
 
+# One release at a time: two runs updating the package repository at once
+# would leave one of them unable to push. Never cancelled halfway through.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   # The test-*.yml workflows only trigger on a push/pull_request against
   # develop — a tag push to main (this workflow's own trigger) never ran
@@ -58,6 +64,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the check below needs main's own history
+
+      # The trigger fires for a matching tag on any commit.
+      - name: Check the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$RELEASE_TAG is not on main"
+            exit 1
+          fi
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
@@ -176,6 +192,19 @@ jobs:
             *) echo "::error::RELEASE_TAG '$RELEASE_TAG' is not a v*.*.* tag"; exit 1 ;;
           esac
           gh release view "$RELEASE_TAG" --repo jagottsicher/breakthrough >/dev/null
+
+      # The apt step below replaces whatever version is in the repository,
+      # so publishing an older tag again would downgrade everyone.
+      - name: Check the tag is the latest release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          latest="$(gh release view --repo jagottsicher/breakthrough --json tagName --jq .tagName)"
+          if [ "$RELEASE_TAG" != "$latest" ]; then
+            echo "::error::$RELEASE_TAG is not the latest release ($latest)"
+            exit 1
+          fi
 
       - name: Install repo tooling
         run: sudo apt-get update && sudo apt-get install -y reprepro createrepo-c rpm gnupg
@@ -331,6 +360,10 @@ jobs:
         run: |
           cd pkg-repo
           git -c user.name="jagottsicher" -c user.email="jagottsicher@gmx.net" add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
           git -c user.name="jagottsicher" -c user.email="jagottsicher@gmx.net" \
-            commit -m "Add $RELEASE_TAG" || echo "nothing to commit"
+            commit -m "Add $RELEASE_TAG"
           git push origin HEAD:main

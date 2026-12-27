@@ -1,22 +1,5 @@
-# Local-only development file, never committed (see local dev notes).
-CLAUDE.md
-CLAUDE.md_BAK
-
 # Fine-grained GitHub PAT, local-only, never committed.
 github-token.txt
-
-# Local tool state: personal permission overrides (the ".local" suffix
-# marks this as machine-specific, never meant for version control) and
-# worktree checkouts created for background/parallel sessions — never
-# committed, same local-only-tooling-artifact principle as the two
-# files ignored above.
-.claude/settings.local.json
-.claude/worktrees/
-
-# References website-credentials.txt's own local path, WP nonce/cookie
-# conventions, and the wiki clone's own local checkout path — a local
-# workflow aid, not a repository artifact.
-.claude/skills/publish/
 
 # Go build artifacts
 /bin/

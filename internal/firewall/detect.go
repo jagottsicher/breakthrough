@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -20,19 +22,62 @@ import (
 // this closes.
 var (
 	runUFWStatus = func() (string, error) {
-		out, err := exec.Command("ufw", "status", "verbose").Output()
+		out, err := exec.Command(toolPath("ufw"), "status", "verbose").Output()
 		return string(out), wrapExitError(err)
 	}
 	runNFTRuleset = func() ([]byte, error) {
-		out, err := exec.Command("nft", "-j", "list", "ruleset").Output()
+		out, err := exec.Command(toolPath("nft"), "-j", "list", "ruleset").Output()
 		return out, wrapExitError(err)
 	}
 	runIPTablesSave = func() (string, error) {
-		out, err := exec.Command("iptables-save").Output()
+		out, err := exec.Command(toolPath("iptables-save")).Output()
 		return string(out), wrapExitError(err)
 	}
-	lookPath = exec.LookPath
+	lookPath = lookSbinPath
+
+	// ufwConfPath says whether ufw is enabled, and unlike `ufw status` it
+	// can be read without being root.
+	ufwConfPath = "/etc/ufw/ufw.conf"
 )
+
+// lookSbinPath is exec.LookPath, plus the directories these tools really
+// live in: many distributions leave them out of an ordinary user's $PATH,
+// which must not look like "no firewall installed".
+func lookSbinPath(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err == nil {
+		return path, nil
+	}
+	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/local/sbin"} {
+		if path, sbinErr := exec.LookPath(filepath.Join(dir, name)); sbinErr == nil {
+			return path, nil
+		}
+	}
+	return "", err
+}
+
+func toolPath(name string) string {
+	path, err := lookSbinPath(name)
+	if err != nil {
+		return name // let exec report the missing tool itself
+	}
+	return path
+}
+
+// ufwEnabled reports whether ufw's own configuration turns it on.
+func ufwEnabled() bool {
+	data, err := os.ReadFile(ufwConfPath)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		if strings.EqualFold(strings.TrimSpace(key), "ENABLED") {
+			return strings.EqualFold(strings.Trim(strings.TrimSpace(value), `"'`), "yes")
+		}
+	}
+	return false
+}
 
 // wrapExitError enriches err with the failed command's own stderr, if
 // any was captured — turning Go's own bare "exit status 4" (all
@@ -72,21 +117,29 @@ func wrapExitError(err error) error {
 //     case, or simply a system where nft itself isn't installed.
 //  4. BackendNone if nothing above applies — no firewall this package
 //     understands is actually active, not an error.
-func DetectBackend() Backend {
-	if _, err := lookPath("ufw"); err == nil {
-		if out, err := runUFWStatus(); err == nil && UFWActive(out) {
-			return BackendUFW
+//
+// err is what kept a better candidate from being checked, almost always
+// "you need to be root". The answer is then only as good as what an
+// unprivileged process can tell: BackendUFW is still certain (see
+// ufwEnabled), anything after it is not.
+func DetectBackend() (backend Backend, err error) {
+	if _, lookErr := lookPath("ufw"); lookErr == nil {
+		out, runErr := runUFWStatus()
+		if (runErr == nil && UFWActive(out)) || (runErr != nil && ufwEnabled()) {
+			return BackendUFW, runErr
 		}
 	}
-	if _, err := lookPath("nft"); err == nil {
-		if out, err := runNFTRuleset(); err == nil && nftRulesetNonEmpty(out) {
-			return BackendNFTables
+	if _, lookErr := lookPath("nft"); lookErr == nil {
+		out, runErr := runNFTRuleset()
+		if runErr == nil && nftRulesetNonEmpty(out) {
+			return BackendNFTables, nil
 		}
+		err = runErr
 	}
-	if _, err := lookPath("iptables-save"); err == nil {
-		return BackendIPTables
+	if _, lookErr := lookPath("iptables-save"); lookErr == nil {
+		return BackendIPTables, err
 	}
-	return BackendNone
+	return BackendNone, err
 }
 
 // nftRulesetNonEmpty reports whether data (nft -j list ruleset's raw JSON

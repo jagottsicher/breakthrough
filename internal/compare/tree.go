@@ -2,7 +2,9 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -164,10 +166,19 @@ func Walk(ctx context.Context, dirA, dirB string, mode Mode, hash HashFunc, onPr
 				relPath = rel + "/" + name
 			}
 			pathA, pathB := filepath.Join(a, name), filepath.Join(b, name)
-			infoA, inA := statIfExists(pathA)
-			infoB, inB := statIfExists(pathB)
+			infoA, inA, errA := statIfExists(pathA)
+			infoB, inB, errB := statIfExists(pathB)
 
 			switch {
+			case errA != nil || errB != nil:
+				err := errA
+				if err == nil {
+					err = errB
+				}
+				report(Entry{RelPath: relPath, Verdict: Errored, Err: err})
+			case !inA && !inB:
+				// Deleted from both sides since the names were read:
+				// nothing left to compare.
 			case inA && !inB:
 				report(oneSided(relPath, OnlyInA, infoA))
 			case !inA && inB:
@@ -276,13 +287,19 @@ func readDirNames(dir string) ([]string, error) {
 
 // statIfExists Lstat's path — not Stat: a symlink is compared as
 // itself, not as whatever it points to (see CompareFiles' own doc
-// comment for the same choice and why).
-func statIfExists(path string) (os.FileInfo, bool) {
+// comment for the same choice and why). Only a path that really isn't
+// there counts as "doesn't exist"; any other failure (typically a
+// directory that can be listed but not searched) is returned as an error,
+// since it says nothing about whether the file is there.
+func statIfExists(path string) (os.FileInfo, bool, error) {
 	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, false
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
 	}
-	return info, true
+	if err != nil {
+		return nil, false, err
+	}
+	return info, true, nil
 }
 
 // unionSorted is every name in a or b, deduplicated, sorted — Walk's

@@ -189,3 +189,14 @@ func TestForPathDispatchesByExtension(t *testing.T) {
 		t.Errorf("ForPath(%q) error = %v, want ErrNotSupported (falls through to ForImage)", txtPath, err)
 	}
 }
+
+// TestForOfficeOpenXMLRefusesOversizedMetadata: a tiny archive can unpack
+// one entry to gigabytes, which used to be read into memory whole.
+func TestForOfficeOpenXMLRefusesOversizedMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bomb.docx")
+	padding := string(bytes.Repeat([]byte(" "), maxMetadataEntry+1))
+	buildZip(t, path, map[string]string{"docProps/core.xml": ooxmlCoreXML + padding})
+	if got, err := ForOfficeOpenXML(path); err == nil {
+		t.Errorf("ForOfficeOpenXML() = %v, want an error", got)
+	}
+}

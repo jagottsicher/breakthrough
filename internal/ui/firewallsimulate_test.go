@@ -162,3 +162,46 @@ func TestCloseFirewallSimulateReturnsToTheFirewallScreen(t *testing.T) {
 		t.Errorf("activePage = %q, want back to the Firewall screen underneath", r.activePage)
 	}
 }
+
+// simulateWithRules runs one simulation of port 22 against rules, with
+// every other field left as the form opens.
+func simulateWithRules(t *testing.T, rules ...firewall.Rule) string {
+	t.Helper()
+	r, err := NewRoot(tview.NewApplication(), fixtureDir(t))
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	for i := range rules {
+		rules[i].Order = i + 1
+	}
+	isolateFirewallRead(t, firewall.Snapshot{Backend: firewall.BackendUFW, Rules: rules}, nil)
+	r.openFirewall()
+	r.openFirewallSimulate()
+	r.firewall.SimulatePortText = "22"
+	r.runFirewallSimulate()
+	return r.firewall.SimulateResult.GetText(true)
+}
+
+// TestRunFirewallSimulateWithJustAPort is the first thing anyone tries: it
+// used to answer "No rule matches" although a tcp rule for that port is
+// right there, because the form opens with protocol "any".
+func TestRunFirewallSimulateWithJustAPort(t *testing.T) {
+	got := simulateWithRules(t, firewall.Rule{Protocol: "tcp", PortFrom: 22, PortTo: 22})
+	if !strings.Contains(got, "tcp: Rule #1: ALLOW") || !strings.Contains(got, "udp: No rule matches") {
+		t.Errorf("result = %q, want tcp and udp answered separately", got)
+	}
+	got = simulateWithRules(t, firewall.Rule{Action: firewall.ActionDeny})
+	if strings.Contains(got, "tcp:") || !strings.Contains(got, "Rule #1: DENY") {
+		t.Errorf("result = %q, want one answer when both are the same", got)
+	}
+}
+
+func TestRunFirewallSimulateSaysWhenItDepends(t *testing.T) {
+	got := simulateWithRules(t,
+		firewall.Rule{Action: firewall.ActionOther, Partial: true},
+		firewall.Rule{Action: firewall.ActionDeny},
+	)
+	if !strings.Contains(got, "Depends: #1 (OTHER)") || !strings.Contains(got, "Otherwise: Rule #2: DENY") {
+		t.Errorf("result = %q, want it to depend on rule #1", got)
+	}
+}

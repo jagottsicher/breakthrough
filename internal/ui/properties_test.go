@@ -2126,35 +2126,37 @@ func TestToggleRecursiveApplyIndependence(t *testing.T) {
 // A same-uid/gid chown (see TestSavePropertiesEditAppliesOwnerGroupChange's
 // own doc comment on why that's the only privilege-free option) can't
 // tell "reached this file" apart from "never touched it" by inspecting
-// the result — the uid/gid look identical either way. A dangling
-// symlink nested inside the directory can: a non-recursive Chown on the
-// directory itself never looks inside, so it's never reached at all,
-// but ChownRecursive's own WalkDir does reach it, and Chown on it
-// follows the (broken) link and fails — see ChownRecursive's own doc
-// comment. That failure surfacing as Properties' error overlay only
+// the result — the uid/gid look identical either way. An unreadable
+// directory nested inside the target can: a non-recursive Chown on the
+// target itself never looks inside, so it's never reached at all, but
+// ChownRecursive's own WalkDir does reach it and fails to list it. That failure surfacing as Properties' error overlay only
 // when the relevant toggle is on, and never as a side effect of the
 // *other* one, is what this test actually pins.
 func TestSavePropertiesEditRecursiveTogglesAreIndependent(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read everything")
+	}
 	tests := []struct {
 		name             string
 		recursiveOwner   bool
 		recursiveGroup   bool
 		wantErrorOverlay bool
 	}{
-		{"owner recursive reaches the broken symlink", true, false, true},
-		{"owner non-recursive skips the broken symlink", false, false, false},
-		{"group recursive reaches the broken symlink", false, true, true},
-		{"group non-recursive skips the broken symlink", false, false, false},
+		{"owner recursive reaches the unreadable directory", true, false, true},
+		{"owner non-recursive skips the unreadable directory", false, false, false},
+		{"group recursive reaches the unreadable directory", false, true, true},
+		{"group non-recursive skips the unreadable directory", false, false, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := fixtureDir(t)
 			target := filepath.Join(dir, "app-data")
-			broken := filepath.Join(target, "broken-link")
-			if err := os.Symlink(filepath.Join(target, "does-not-exist"), broken); err != nil {
+			unreadable := filepath.Join(target, "unreadable")
+			if err := os.Mkdir(unreadable, 0); err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = os.Chmod(unreadable, 0o700) }) // so TempDir can be removed
 
 			r, err := NewRoot(tview.NewApplication(), dir)
 			if err != nil {

@@ -60,3 +60,24 @@ func TestAvailableReflectsWhetherGhIsOnPath(t *testing.T) {
 	// only pins that Available doesn't panic/error outright.
 	_ = Available()
 }
+
+// TestParsePullRequestsOnAReusedBranchName: gh lists newest first, so the
+// last entry for a branch is its oldest pull request, not its current one.
+func TestParsePullRequestsOnAReusedBranchName(t *testing.T) {
+	prs, err := parsePullRequests([]byte(`[
+		{"headRefName":"dev","number":20,"state":"OPEN"},
+		{"headRefName":"old","number":19,"state":"CLOSED"},
+		{"headRefName":"dev","number":3,"state":"MERGED"},
+		{"headRefName":"old","number":2,"state":"OPEN"},
+		{"headRefName":"done","number":5,"state":"MERGED"},
+		{"headRefName":"done","number":4,"state":"CLOSED"}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for branch, want := range map[string]int{"dev": 20, "old": 2, "done": 5} {
+		if got := prs[branch].Number; got != want {
+			t.Errorf("%s: pull request #%d, want #%d", branch, got, want)
+		}
+	}
+}

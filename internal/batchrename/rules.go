@@ -99,7 +99,7 @@ type Rules struct {
 	// it is. DateFormat is what {date} prints the modification time as
 	// — a Go reference-time layout, or with DateStrftime a strftime
 	// format (the same choice Duplicate/Multiply offer, and the same
-	// translator: fsops.StrftimeToGoLayout); "" means templateDateDefault.
+	// translator: fsops.FormatStrftime); "" means templateDateDefault.
 	Template     string `json:"template"`
 	DateFormat   string `json:"date_format"`
 	DateStrftime bool   `json:"date_strftime"`
@@ -235,13 +235,30 @@ func backrefsToGo(replace string) string {
 	return b.String()
 }
 
+// mapRunes is strings.Map, except that a byte that isn't valid UTF-8 (a
+// name written under an older Latin-1 locale, say) is kept exactly as it
+// is rather than replaced by U+FFFD.
+func mapRunes(s string, f func(rune) rune) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteByte(s[i])
+		} else {
+			b.WriteRune(f(r))
+		}
+		i += size
+	}
+	return b.String()
+}
+
 // applyCase is step 2.
 func applyCase(base string, mode CaseMode) string {
 	switch mode {
 	case CaseUpper:
-		return strings.ToUpper(base)
+		return mapRunes(base, unicode.ToUpper)
 	case CaseLower:
-		return strings.ToLower(base)
+		return mapRunes(base, unicode.ToLower)
 	case CaseTitle:
 		return toTitleCase(base)
 	case CaseSentence:
@@ -257,21 +274,19 @@ func applyCase(base string, mode CaseMode) string {
 // rule a filename actually wants: "v2" should stay one word, not
 // become "V2" -> "V2" split into "v" and "2").
 func toTitleCase(s string) string {
-	var b strings.Builder
 	startOfWord := true
-	for _, r := range s {
+	return mapRunes(s, func(r rune) rune {
 		switch {
 		case !unicode.IsLetter(r) && !unicode.IsDigit(r):
-			b.WriteRune(r)
 			startOfWord = true
+			return r
 		case startOfWord:
-			b.WriteRune(unicode.ToUpper(r))
 			startOfWord = false
+			return unicode.ToUpper(r)
 		default:
-			b.WriteRune(unicode.ToLower(r))
+			return unicode.ToLower(r)
 		}
-	}
-	return b.String()
+	})
 }
 
 // toSentenceCase implements CaseSentence: lowercase throughout, except
@@ -279,7 +294,7 @@ func toTitleCase(s string) string {
 // at all (all digits/punctuation) comes back merely lowercased, which
 // for such a name is already a no-op.
 func toSentenceCase(s string) string {
-	lower := strings.ToLower(s)
+	lower := mapRunes(s, unicode.ToLower)
 	for i, r := range lower {
 		if unicode.IsLetter(r) {
 			return lower[:i] + strings.ToUpper(string(r)) + lower[i+utf8.RuneLen(r):]
@@ -296,26 +311,17 @@ func toSentenceCase(s string) string {
 // unreasonable value degrades to a no-op" rule NumberDigits below
 // already follows.
 func applyTrim(base string, front, back int) string {
-	if front < 0 {
-		front = 0
+	// Cut by byte offsets, not through a []rune and back: that would
+	// rewrite any byte that isn't valid UTF-8 (see mapRunes).
+	for ; front > 0 && base != ""; front-- {
+		_, size := utf8.DecodeRuneInString(base)
+		base = base[size:]
 	}
-	if back < 0 {
-		back = 0
+	for ; back > 0 && base != ""; back-- {
+		_, size := utf8.DecodeLastRuneInString(base)
+		base = base[:len(base)-size]
 	}
-	runes := []rune(base)
-	if front > 0 {
-		if front > len(runes) {
-			front = len(runes)
-		}
-		runes = runes[front:]
-	}
-	if back > 0 {
-		if back > len(runes) {
-			back = len(runes)
-		}
-		runes = runes[:len(runes)-back]
-	}
-	return string(runes)
+	return base
 }
 
 // templateDateDefault is what {date} prints when Rules.DateFormat is
@@ -340,7 +346,7 @@ var TemplateTokens = []struct{ Token, Meaning string }{
 // unknown "{something}" — is copied through literally, so a name that
 // legitimately contains braces survives. Returns an error only when
 // DateFormat is a strftime format that can't be translated (see
-// fsops.StrftimeToGoLayout); a Go layout can't fail, it just prints
+// fsops.FormatStrftime); a Go layout can't fail, it just prints
 // whatever it says.
 func applyTemplate(base, ext string, rules Rules, in Input) (string, error) {
 	if rules.Template == "" {
@@ -357,11 +363,12 @@ func applyTemplate(base, ext string, rules Rules, in Input) (string, error) {
 		}
 		if rules.DateStrftime {
 			var err error
-			if layout, err = fsops.StrftimeToGoLayout(layout); err != nil {
+			if date, err = fsops.FormatStrftime(layout, in.ModTime); err != nil {
 				return "", fmt.Errorf("date format: %w", err)
 			}
+		} else {
+			date = in.ModTime.Format(layout)
 		}
-		date = in.ModTime.Format(layout)
 	}
 	replacer := strings.NewReplacer(
 		"{name}", base,
@@ -415,9 +422,9 @@ func applyNumbering(base string, rules Rules, index int) string {
 func applyExtension(ext string, rules Rules) string {
 	switch rules.ExtensionMode {
 	case ExtensionLower:
-		return strings.ToLower(ext)
+		return mapRunes(ext, unicode.ToLower)
 	case ExtensionUpper:
-		return strings.ToUpper(ext)
+		return mapRunes(ext, unicode.ToUpper)
 	case ExtensionRemove:
 		return ""
 	case ExtensionSetTo:

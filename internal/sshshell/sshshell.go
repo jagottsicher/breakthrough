@@ -1,7 +1,7 @@
 // Package sshshell builds the ssh(1) invocation for breakthrough's own
 // "gs" SSH shell dropdown and runs it, classifying the outcome so the
 // UI layer can decide how to record it — kept out of internal/ui per
-// this project's own architecture rule (CLAUDE.md: "Größere Workflows
+// this project's own architecture rule ("Größere Workflows
 // erhalten ein eigenes Fachpaket"), the same separation internal/sshkeys,
 // internal/rsync, and internal/firewall already have for their own
 // external-tool features.

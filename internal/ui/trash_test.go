@@ -998,3 +998,24 @@ func TestOrdinaryDirectoryUnaffectedByTrashRowDescriptions(t *testing.T) {
 		t.Errorf("row name = %q, want the real basename %q, not an original-path override", ref.name, want)
 	}
 }
+
+// TestTrashShowsDeletionTimeInLocalTime: the record holds UTC, but the
+// column is printed as is, next to local times everywhere else.
+func TestTrashShowsDeletionTimeInLocalTime(t *testing.T) {
+	r, _, target := newTestRootWithFile(t)
+	r.reallyMoveToTrash([]string{target})
+	trashDir, err := r.trashDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, _ := r.describeTrashRows(fsops.FilesDir(trashDir))
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(rows))
+	}
+	for _, row := range rows {
+		if row.modTime.Location() != time.Local {
+			t.Errorf("deletion time is in %v, want local time", row.modTime.Location())
+		}
+	}
+}

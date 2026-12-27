@@ -138,3 +138,20 @@ func TestMboxSourceUnreadCountMatchesRealWorldShape(t *testing.T) {
 		t.Errorf("UnreadCount() = %d, want 826", got)
 	}
 }
+
+func TestMboxSourceUnreadCountIgnoresFromInsideAParagraph(t *testing.T) {
+	path := writeMbox(t, strings.Replace(newMessage(""), "body\n", "Greetings\nFrom Berlin with love\n", 1), newMessage("RO"))
+	got, err := NewMboxSource(path).UnreadCount()
+	if err != nil || got != 1 {
+		t.Errorf("UnreadCount() = %d, %v, want 1", got, err)
+	}
+}
+
+func TestMboxSourceUnreadCountSurvivesAVeryLongLine(t *testing.T) {
+	long := strings.Repeat("x", 2<<20) + "\n"
+	path := writeMbox(t, strings.Replace(newMessage(""), "body\n", long, 1), newMessage(""))
+	got, err := NewMboxSource(path).UnreadCount()
+	if err != nil || got != 2 {
+		t.Errorf("UnreadCount() = %d, %v, want 2", got, err)
+	}
+}

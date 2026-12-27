@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 )
 
@@ -33,12 +32,12 @@ type Branch struct {
 // keeps parsing simple without needing to worry about a branch name
 // containing a literal space.
 func Branches(ctx context.Context, root string) ([]Branch, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "for-each-ref",
-		"--format=%(refname:short)%00%(HEAD)", "refs/heads/")
+	cmd := gitCmd(ctx, root, "for-each-ref",
+		"--format=%(refname:lstrip=2)%00%(HEAD)", "refs/heads/")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -109,10 +108,20 @@ func DeleteBranch(ctx context.Context, root, branch string) error {
 // all), so the one way a caller can tell them apart is checking
 // InProgressOperation(root) immediately afterward — == OperationMerge
 // means conflicts are waiting to be resolved (see conflict.go), not
-// that the merge itself failed to start.
+// that the merge itself failed to start — unless something was in progress
+// before, which is exactly what git then refuses to start on top of.
+//
+// A tag of the same name would win over the branch, so only then the
+// branch is spelled out in full — git would put that spelling into the
+// merge commit's message.
 func Merge(ctx context.Context, root, branch string) error {
-	err := run(ctx, root, "merge", "--no-edit", branch)
-	if err != nil && InProgressOperation(root) == OperationMerge {
+	before := InProgressOperation(root)
+	ref := branch
+	if run(ctx, root, "show-ref", "--verify", "--quiet", "refs/tags/"+branch) == nil {
+		ref = "refs/heads/" + branch
+	}
+	err := run(ctx, root, "merge", "--no-edit", ref)
+	if err != nil && before == OperationNone && InProgressOperation(root) == OperationMerge {
 		return nil
 	}
 	return err

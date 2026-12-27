@@ -81,7 +81,7 @@ func (r *Root) openRsyncCancelDialog() {
 	if r.rsync.Job == nil && len(r.rsync.Queue) == 0 {
 		return
 	}
-	r.pendingBgJobCancelCurrent = r.cancelRsyncKeepQueue
+	r.pendingBgJobCancelCurrent = r.cancelThisRsync(r.rsync.Job)
 	r.pendingBgJobCancelAll = r.cancelRsyncJob
 	r.renderBgJobCancelDialog("Rsync", len(r.rsync.Queue))
 	r.resizeBgJobCancelDialog()
@@ -96,7 +96,7 @@ func (r *Root) openCompressCancelDialog() {
 	if r.compress.Job == nil && len(r.compress.Queue) == 0 {
 		return
 	}
-	r.pendingBgJobCancelCurrent = r.cancelCompressKeepQueue
+	r.pendingBgJobCancelCurrent = r.cancelThisCompress(r.compress.Job)
 	r.pendingBgJobCancelAll = r.cancelCompressJob
 	r.renderBgJobCancelDialog("Compress/Extract", len(r.compress.Queue))
 	r.resizeBgJobCancelDialog()
@@ -150,14 +150,14 @@ func (r *Root) confirmCancelCurrentRsync() {
 	if r.rsync.Job == nil {
 		return
 	}
-	r.openConfirm("Stop the current Rsync job?", "Yes, stop it", r.cancelRsyncKeepQueue)
+	r.openConfirm("Stop the current Rsync job?", "Yes, stop it", r.cancelThisRsync(r.rsync.Job))
 }
 
 func (r *Root) confirmCancelCurrentCompress() {
 	if r.compress.Job == nil {
 		return
 	}
-	r.openConfirm("Stop the current Compress/Extract job?", "Yes, stop it", r.cancelCompressKeepQueue)
+	r.openConfirm("Stop the current Compress/Extract job?", "Yes, stop it", r.cancelThisCompress(r.compress.Job))
 }
 
 // confirmCancelCurrentPaste is confirmCancelCurrentRsync's own Paste
@@ -174,5 +174,29 @@ func (r *Root) confirmCancelCurrentPaste() {
 	if job.cut {
 		verb = "Move"
 	}
-	r.openConfirm(fmt.Sprintf("Stop the current %s job?", verb), "Yes, stop it", r.cancelPastePauseKeepQueue)
+	r.openConfirm(fmt.Sprintf("Stop the current %s job?", verb), "Yes, stop it", func() {
+		if r.pasteJob == job {
+			r.cancelPasteKeepQueue()
+		}
+	})
+}
+
+// cancelThisRsync/cancelThisCompress are the actions behind every "stop
+// the current job" question above, bound to the job the question was
+// about: that one may finish while the question is still open, and the
+// next queued job must not be stopped in its place.
+func (r *Root) cancelThisRsync(job *rsyncJob) func() {
+	return func() {
+		if r.rsync.Job == job {
+			r.cancelRsyncKeepQueue()
+		}
+	}
+}
+
+func (r *Root) cancelThisCompress(job *compressJob) func() {
+	return func() {
+		if r.compress.Job == job {
+			r.cancelCompressKeepQueue()
+		}
+	}
 }

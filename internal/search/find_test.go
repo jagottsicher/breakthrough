@@ -55,7 +55,7 @@ func TestFindArgsIgnoreDirsAddsPruneClause(t *testing.T) {
 	got := FindArgs("linux", "/home/jens", "*.go", ModeGlob, []string{".git", "node_modules"}, false, false, false)
 	want := []string{
 		"/home/jens",
-		"(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
+		"-mindepth", "1", "(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
 		"-iname", "*.go", "-print0",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -69,7 +69,7 @@ func TestFindArgsIgnoreDirsSingleEntry(t *testing.T) {
 	got := FindArgs("linux", "/home/jens", "*.go", ModeGlob, []string{".git"}, false, false, false)
 	want := []string{
 		"/home/jens",
-		"(", "-name", ".git", ")", "-prune", "-o",
+		"-mindepth", "1", "(", "-name", ".git", ")", "-prune", "-o",
 		"-iname", "*.go", "-print0",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -84,7 +84,7 @@ func TestFindArgsIgnoreDirsWithRegexBSDKeepsEFlagFirst(t *testing.T) {
 	got := FindArgs("darwin", "/var/log", `.*\.log$`, ModeRegex, []string{"archive"}, false, false, false)
 	want := []string{
 		"-E", "/var/log",
-		"(", "-name", "archive", ")", "-prune", "-o",
+		"-mindepth", "1", "(", "-name", "archive", ")", "-prune", "-o",
 		"-iregex", `.*\.log$`, "-print0",
 	}
 	if !reflect.DeepEqual(got, want) {

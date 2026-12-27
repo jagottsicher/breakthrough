@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 
 	"golang.org/x/crypto/scrypt"
+
+	"github.com/jagottsicher/breakthrough/internal/session"
 )
 
 // formatVersion identifies the on-disk layout. Bumped whenever the
@@ -31,10 +33,14 @@ const (
 )
 
 // Sentinel errors Resolve/Session rely on to tell the caller exactly
-// what went wrong, per CLAUDE.md's "keine stillen Fehler" rule.
+// what went wrong, per this project's own "keine stillen Fehler" rule.
 var (
 	ErrWrongPassphrase = errors.New("apikey: wrong passphrase")
 	ErrNotFound        = errors.New("apikey: no key stored for this provider")
+	// ErrStoreChanged means another breakthrough instance has set up or
+	// replaced the store since this one unlocked it, so the key derived
+	// here no longer fits. Unlocking again resolves it.
+	ErrStoreChanged = errors.New("the key store was changed by another breakthrough instance — enter its passphrase again")
 )
 
 type entry struct {
@@ -98,23 +104,30 @@ func (s *Store) HasAnyEntry() bool {
 // mode 0600, matching the github-token.txt precedent already set
 // elsewhere in this project for sensitive on-disk files.
 func (s *Store) save() error {
-	if s.path == "" {
-		return fmt.Errorf("apikey: store has no path to save to")
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return fmt.Errorf("apikey: creating store directory: %w", err)
-	}
 	data, err := json.MarshalIndent(s.file, "", "  ")
 	if err != nil {
 		return fmt.Errorf("apikey: encoding store: %w", err)
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := session.WriteFileAtomic(s.path, data, 0o600); err != nil {
 		return fmt.Errorf("apikey: writing store: %w", err)
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("apikey: committing store: %w", err)
+	return nil
+}
+
+// reload picks up whatever another breakthrough instance has saved since
+// this one last looked. A store with no salt on disk (none saved yet, or
+// deleted) keeps the salt this instance already derived its key from, so
+// the unlocked passphrase stays the one in use.
+func (s *Store) reload() error {
+	onDisk, err := LoadStore(s.path)
+	if err != nil {
+		return err
 	}
+	if onDisk.file.Salt == "" {
+		s.file.Entries = map[string]entry{}
+		return nil
+	}
+	s.file = onDisk.file
 	return nil
 }
 
@@ -169,7 +182,32 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 // setWithKey encrypts plaintext for provider using an already-derived
 // key and persists the store. Separated from Set (on Session) so
 // Session can derive the key once per Unlock instead of once per call.
+//
+// Starts from what is on disk right now, under the file's lock: saving
+// the copy loaded at startup would throw away every key another running
+// instance has stored since.
 func (s *Store) setWithKey(provider, plaintext string, key []byte) error {
+	if s.path == "" {
+		return fmt.Errorf("apikey: store has no path to save to")
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return fmt.Errorf("apikey: creating store directory: %w", err)
+	}
+	return session.WithFileLock(s.path, func() error {
+		derivedFrom := s.file.Salt
+		if err := s.reload(); err != nil {
+			return err
+		}
+		// verify alone would miss a store with a new salt but no entries.
+		if s.file.Salt != derivedFrom || s.verify(key) != nil {
+			return ErrStoreChanged
+		}
+		return s.addEntry(provider, plaintext, key)
+	})
+}
+
+// addEntry is setWithKey's own second half: encrypt, then save.
+func (s *Store) addEntry(provider, plaintext string, key []byte) error {
 	gcm, err := newGCM(key)
 	if err != nil {
 		return err

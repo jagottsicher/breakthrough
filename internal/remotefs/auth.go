@@ -42,13 +42,18 @@ type AuthOptions struct {
 }
 
 // authMethods builds every ssh.AuthMethod worth offering the server,
-// in the order they should be tried: agent first, then whichever
-// default identity files actually exist, then an interactive password
-// as the last resort. None of the first two failing to produce
-// anything is itself an error — no agent running and no default key
-// files present is the common case for a brand new setup, not a
-// problem — Dial only fails once the server has rejected every method
-// actually offered.
+// in the order they should be tried: public keys first (every key the
+// agent holds, then whichever default identity files actually exist),
+// then an interactive password as the last resort. No agent running and
+// no default key files present is the common case for a brand new setup,
+// not a problem — Dial only fails once the server has rejected every
+// method actually offered.
+//
+// All keys go into one single public-key method, deliberately: the ssh
+// package only ever uses the first AuthMethod of each kind (see
+// ssh.ClientConfig.Auth's own doc comment), so one method per key meant
+// a running agent — even an empty one — silently disabled every key
+// file, and one rejected key file disabled the next.
 //
 // passwordUsed, if non-nil, is set to true the moment the password
 // method is actually tried against the server — the ssh package tries
@@ -61,17 +66,33 @@ type AuthOptions struct {
 // after the password method for the server to accept instead, so a
 // successful Dial with passwordUsed set true can only mean the
 // password itself was what got accepted.
-func authMethods(opts AuthOptions, passwordUsed *bool) []ssh.AuthMethod {
-	var methods []ssh.AuthMethod
-
-	if am, ok := agentAuthMethod(opts.AgentSocket); ok {
-		methods = append(methods, am)
+//
+// closeAgent ends the agent connection and is always non-nil; the agent
+// is only needed until the handshake is over.
+func authMethods(opts AuthOptions, passwordUsed *bool) (methods []ssh.AuthMethod, closeAgent func()) {
+	closeAgent = func() {}
+	agentClient, agentConn, hasAgent := dialAgent(opts.AgentSocket)
+	if hasAgent {
+		closeAgent = func() { _ = agentConn.Close() }
 	}
 
+	var fileSigners []ssh.Signer
 	for _, path := range identityFiles(opts.IdentityFiles) {
-		if am, ok := keyFileAuthMethod(path, opts.Passphrase); ok {
-			methods = append(methods, am)
+		if signer, ok := keyFileSigner(path, opts.Passphrase); ok {
+			fileSigners = append(fileSigners, signer)
 		}
+	}
+
+	if hasAgent || len(fileSigners) > 0 {
+		methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			var signers []ssh.Signer
+			if hasAgent {
+				// An agent that can't list its keys is no reason to give
+				// up on the key files, the same way ssh itself carries on.
+				signers, _ = agentClient.Signers()
+			}
+			return appendNewSigners(signers, fileSigners), nil
+		}))
 	}
 
 	if opts.Password != nil {
@@ -87,19 +108,34 @@ func authMethods(opts AuthOptions, passwordUsed *bool) []ssh.AuthMethod {
 		}), 1))
 	}
 
-	return methods
+	return methods, closeAgent
 }
 
-func agentAuthMethod(socketPath string) (ssh.AuthMethod, bool) {
+// appendNewSigners adds more to signers, skipping any key already in
+// there: a default key file is usually loaded in the agent too, and
+// offering it twice would waste one of the server's few allowed tries.
+func appendNewSigners(signers, more []ssh.Signer) []ssh.Signer {
+	seen := make(map[string]bool, len(signers))
+	for _, s := range signers {
+		seen[string(s.PublicKey().Marshal())] = true
+	}
+	for _, s := range more {
+		if !seen[string(s.PublicKey().Marshal())] {
+			signers = append(signers, s)
+		}
+	}
+	return signers
+}
+
+func dialAgent(socketPath string) (agent.Agent, net.Conn, bool) {
 	if socketPath == "" {
-		return nil, false
+		return nil, nil, false
 	}
 	conn, err := net.Dial("unix", socketPath)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	client := agent.NewClient(conn)
-	return ssh.PublicKeysCallback(client.Signers), true
+	return agent.NewClient(conn), conn, true
 }
 
 // defaultIdentityFiles is the same short, conventional list `ssh`
@@ -127,16 +163,16 @@ func identityFiles(configured []string) []string {
 	return defaultIdentityFiles()
 }
 
-// keyFileAuthMethod reads and parses path as a private key, prompting
+// keyFileSigner reads and parses path as a private key, prompting
 // for a passphrase only if the key is actually encrypted. Returns
-// ok=false for anything that isn't a usable auth method — the file
+// ok=false for anything that isn't a usable key — the file
 // not existing (overwhelmingly the common case: most of
 // defaultIdentityFiles's own three candidates usually aren't there),
 // failing to parse, or a passphrase that turns out to be wrong —
 // rather than treating any of those as fatal: an unusable candidate
 // key just isn't offered, the same way a real `ssh` client silently
 // skips one.
-func keyFileAuthMethod(path string, passphrase PassphrasePrompt) (ssh.AuthMethod, bool) {
+func keyFileSigner(path string, passphrase PassphrasePrompt) (ssh.Signer, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
@@ -144,7 +180,7 @@ func keyFileAuthMethod(path string, passphrase PassphrasePrompt) (ssh.AuthMethod
 
 	signer, err := ssh.ParsePrivateKey(data)
 	if err == nil {
-		return ssh.PublicKeys(signer), true
+		return signer, true
 	}
 
 	var passErr *ssh.PassphraseMissingError
@@ -159,5 +195,5 @@ func keyFileAuthMethod(path string, passphrase PassphrasePrompt) (ssh.AuthMethod
 	if err != nil {
 		return nil, false
 	}
-	return ssh.PublicKeys(signer), true
+	return signer, true
 }

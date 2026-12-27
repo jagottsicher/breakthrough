@@ -356,7 +356,7 @@ func (r *Root) renderContextMenu() {
 			r.menu.AddItem(menuGroupGlyph+entry.resolvedLabel(r), "", 0, func() { r.enterMenuSubmenu(entry) })
 			continue
 		}
-		r.menu.AddItem(entry.resolvedLabel(r), "", 0, func() { entry.action(r) })
+		r.menu.AddItem(entry.resolvedLabel(r), "", 0, func() { r.runMenuEntry(entry) })
 	}
 
 	r.renderContextMenuTitle()
@@ -414,12 +414,33 @@ func (r *Root) contextMenuHintBar() (text string, spans []buttonBarSpan) {
 			endCol:   col,
 			key:      menuEntry.mnemonic,
 			run: func(r *Root) {
-				menuEntry.action(r)
+				r.runMenuEntry(menuEntry)
 			},
 		})
 	}
 
 	return b.String(), spans
+}
+
+// runMenuEntry closes the menu and runs entry's own action. Closing first
+// matters: a menu still open after "d" would send the next "d" to
+// whatever file moved up into its place.
+//
+// The panel can reload while the menu is open (a paste running in the
+// background). Most actions work on the row under the cursor, so if the
+// file the menu was opened for is gone, and nothing is marked, the action
+// is refused rather than run on its neighbour.
+func (r *Root) runMenuEntry(entry menuEntry) {
+	if r.activePage == contextMenuPage {
+		r.closeMenu()
+		_, listed := r.panel.rowRefForPath(r.target)
+		gone := r.target != "" && !listed && r.target != r.panel.path // the ".." row stands for the panel's own path
+		if gone && len(r.panel.selected) == 0 {
+			r.showError(fmt.Errorf("%s is no longer listed here", r.target))
+			return
+		}
+	}
+	entry.action(r)
 }
 
 // refreshContextMenuHint replaces the ordinary button bar with the current
@@ -492,7 +513,7 @@ func (r *Root) closeMenuOrGoBack() {
 // (the "◂ Back" row) — is just as harmless.
 func (r *Root) captureContextMenuKey(event *tcell.EventKey) *tcell.EventKey {
 	if entry, ok := r.menuMnemonicEntry(event); ok {
-		entry.action(r)
+		r.runMenuEntry(entry)
 		return nil
 	}
 

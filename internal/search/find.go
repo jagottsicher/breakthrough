@@ -51,6 +51,10 @@ package search
 // descending, produce no output unless followed by an explicit action —
 // are POSIX-common to every find implementation this app targets, so
 // this needs no goos-specific handling the way -iregex above does.
+// -mindepth 1 (GNU and every BSD) comes with it: without it the start
+// path itself is tested too, so a search started inside an ignored
+// directory — ~/.config with "Skip hidden" on — pruned everything and
+// always came back empty.
 //
 // nonRecursive adds -maxdepth 1 (MC's own "Find recursively" checkbox,
 // inverted — see its own doc comment on Request for why the zero value
@@ -72,7 +76,7 @@ func FindArgs(goos, scope, pattern string, mode Mode, ignoreDirs []string, caseS
 	}
 
 	if len(ignoreDirs) > 0 {
-		args = append(args, "(")
+		args = append(args, "-mindepth", "1", "(")
 		for i, name := range ignoreDirs {
 			if i > 0 {
 				args = append(args, "-o")

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/rivo/tview"
@@ -48,48 +49,81 @@ func (r *Root) newHostKeyConfirmLayout() *tview.Flex {
 // background goroutine at all (see sedreplace.go's own doc comment on
 // why runSedPreview reports back through it rather than touching
 // widgets directly).
-func (r *Root) askHostKeyTrust(hostname, keyType, fingerprint string) (bool, error) {
+//
+// ctx is the connection attempt's own: once that is cancelled, nobody
+// may be left to answer, so waiting (or asking at all) ends with it.
+func (r *Root) askHostKeyTrust(ctx context.Context, hostname, keyType, fingerprint string) (bool, error) {
 	resp := make(chan bool, 1)
 	r.app.QueueUpdateDraw(func() {
-		r.hostKeyConfirmResponse = resp
-
-		message := fmt.Sprintf("Unknown host key for %s (%s %s) — trust it and connect?", hostname, keyType, fingerprint)
-		r.hostKeyConfirmTitleBar.SetText(" " + message + " ")
-
-		width, _ := listSize(r.hostKeyConfirmDialog)
-		if headerWidth := tview.TaggedStringWidth(r.hostKeyConfirmTitleBar.GetText(false)); headerWidth > width {
-			width = headerWidth
+		if ctx.Err() == nil {
+			r.showHostKeyPrompt(hostname, keyType, fingerprint, resp)
 		}
-		height := r.hostKeyConfirmDialog.GetItemCount() + 1 // +1: the title bar's own row
-		_, _, screenWidth, screenHeight := r.GetRect()      // Root fills the whole screen
-		if width > screenWidth-4 {
-			width = screenWidth - 4
-		}
-		if height > screenHeight-4 {
-			height = screenHeight - 4
-		}
-		x := (screenWidth - width) / 2
-		y := (screenHeight - height) / 2
-
-		r.hostKeyConfirmLayout.SetRect(x, y, width, height)
-		r.hostKeyConfirmDialog.SetCurrentItem(1)
-		// Layered on top of the still-open Connect dialog, not replacing
-		// it (see pushOverlay) — the connection attempt this is deciding
-		// belongs to that dialog, which must still be there underneath
-		// once this closes, one way or the other.
-		r.pushOverlay(hostKeyConfirmPage, r.hostKeyConfirmLayout, nil)
 	})
-	return <-resp, nil
+	select {
+	case accept := <-resp:
+		return accept, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// showHostKeyPrompt is askHostKeyTrust's own main-loop half; the answer
+// goes to resp, which must have room for it.
+func (r *Root) showHostKeyPrompt(hostname, keyType, fingerprint string, resp chan bool) {
+	r.hostKeyConfirmResponse = resp
+
+	message := fmt.Sprintf("Unknown host key for %s (%s %s) — trust it and connect?", hostname, keyType, fingerprint)
+	r.hostKeyConfirmTitleBar.SetText(" " + message + " ")
+
+	width, _ := listSize(r.hostKeyConfirmDialog)
+	if headerWidth := tview.TaggedStringWidth(r.hostKeyConfirmTitleBar.GetText(false)); headerWidth > width {
+		width = headerWidth
+	}
+	height := r.hostKeyConfirmDialog.GetItemCount() + 1 // +1: the title bar's own row
+	_, _, screenWidth, screenHeight := r.GetRect()      // Root fills the whole screen
+	if width > screenWidth-4 {
+		width = screenWidth - 4
+	}
+	if height > screenHeight-4 {
+		height = screenHeight - 4
+	}
+	x := (screenWidth - width) / 2
+	y := (screenHeight - height) / 2
+
+	r.hostKeyConfirmLayout.SetRect(x, y, width, height)
+	r.hostKeyConfirmDialog.SetCurrentItem(1)
+	// Layered on top of the still-open Connect dialog, not replacing
+	// it (see pushOverlay) — the connection attempt this is deciding
+	// belongs to that dialog, which must still be there underneath
+	// once this closes, one way or the other.
+	r.pushOverlay(hostKeyConfirmPage, r.hostKeyConfirmLayout, nil)
 }
 
 // resolveHostKeyConfirm answers whichever askHostKeyTrust call is
 // currently waiting, if any (there's ever only one at a time — a
 // second Dial can't start until the first one's own runConnect call
 // has returned), and closes the dialog.
+//
+// Answers before closing: hideOverlay runs restoreConnectDialog, which
+// declines whatever is still unanswered by then.
 func (r *Root) resolveHostKeyConfirm(accept bool) {
+	r.answerHostKeyPrompt(accept)
 	r.hideOverlay()
+}
+
+func (r *Root) answerHostKeyPrompt(accept bool) {
 	if r.hostKeyConfirmResponse != nil {
 		r.hostKeyConfirmResponse <- accept
 		r.hostKeyConfirmResponse = nil
 	}
+}
+
+// restoreConnectDialog runs whenever the Connect dialog becomes the top
+// overlay again. If that is because the host key prompt above it was
+// dismissed without a choice (Ctrl+C, a click outside), that counts as
+// declining: Dial is blocked on an answer and would otherwise wait for
+// good.
+func (r *Root) restoreConnectDialog() {
+	r.answerHostKeyPrompt(false)
+	r.app.SetFocus(r.connect.Layout)
 }

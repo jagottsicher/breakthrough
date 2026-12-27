@@ -1,6 +1,9 @@
 package filterexpr
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func matchStr(t *testing.T, expr, source, message string) bool {
 	t.Helper()
@@ -209,4 +212,11 @@ func stringSlicesEqual(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestParseQueryErrorNamesTheUnexpectedToken(t *testing.T) {
+	_, err := ParseQuery("foo )")
+	if err == nil || !strings.Contains(err.Error(), `")"`) {
+		t.Errorf("err = %v, want it to name the stray parenthesis", err)
+	}
 }

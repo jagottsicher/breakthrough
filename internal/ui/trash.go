@@ -111,6 +111,19 @@ func (r *Root) moveSelectionToTrash() {
 		return
 	}
 
+	if r.isCurrentFolder(targets) {
+		if r.refuseFilesystemRoot(targets[0]) {
+			return
+		}
+		// Asked even with settings.TrashConfirm off: the cursor starts on
+		// ".." in every directory and ends there once the last file is
+		// gone, so one "d" too many would take the whole folder.
+		r.openConfirm(r.currentFolderMessage("Move the current folder ", targets[0], " to Trash?"), "Yes, move this folder to Trash", func() {
+			r.reallyMoveToTrash(targets)
+		})
+		return
+	}
+
 	if r.settings.TrashConfirm {
 		r.openConfirm(moveToTrashConfirmMessage(targets), "Yes, move to Trash", func() {
 			r.reallyMoveToTrash(targets)
@@ -167,7 +180,49 @@ func (r *Root) reallyMoveToTrash(targets []string) {
 		r.activity.Logger.Action(activitylog.CategoryFileOps, fmt.Sprintf("moved %d item(s) to trash", moved))
 	}
 	r.panel.deselectAll()
-	r.reloadPanel(firstErr)
+	r.reloadAfterDelete(targets, moved, firstErr)
+}
+
+// isCurrentFolder reports whether targets is just the folder on screen —
+// what the ".." row stands for (see Panel.CurrentRowPath).
+func (r *Root) isCurrentFolder(targets []string) bool {
+	return len(targets) == 1 && targets[0] == r.panel.path
+}
+
+// refuseFilesystemRoot reports (and explains) that path is "/", the one
+// folder no answer to a confirmation can make sensible to delete.
+func (r *Root) refuseFilesystemRoot(path string) bool {
+	if path != "/" {
+		return false
+	}
+	r.closeAllOverlays()
+	r.showError(fmt.Errorf("the filesystem root / can't be deleted"))
+	return true
+}
+
+// currentFolderMessage words a confirmation about the folder on screen
+// with its full path, cut at the front if the screen is too narrow for
+// it: the title is a single row, and the end of the path is what tells
+// two folders apart.
+func (r *Root) currentFolderMessage(before, folder, after string) string {
+	if _, _, width, _ := r.GetRect(); width > 0 {
+		room := width - tview.TaggedStringWidth(before+after) - 2 // the title's own padding
+		folder = shortenPathLeft(folder, max(room, 10))
+	}
+	return before + folder + after
+}
+
+// reloadAfterDelete is reloadPanel after a Trash or Remove of targets, or
+// the parent directory if the folder on screen itself is what went away.
+func (r *Root) reloadAfterDelete(targets []string, removed int, precedingErr error) {
+	if removed == 0 || !r.isCurrentFolder(targets) {
+		r.reloadPanel(precedingErr)
+		return
+	}
+	r.panel.navigate(filepath.Dir(r.panel.path), r.showError)
+	if precedingErr != nil {
+		r.showError(precedingErr)
+	}
 }
 
 // moveToTrashConfirmMessage words the optional "Move to Trash"
@@ -233,7 +288,14 @@ func (r *Root) openRemoveConfirm() {
 		r.openRemoveConfirmRemote(remote, targets, false)
 		return
 	}
-	r.openPurgeConfirm(removeConfirmMessage(targets), func() {
+	message := removeConfirmMessage(targets)
+	if r.isCurrentFolder(targets) {
+		if r.refuseFilesystemRoot(targets[0]) {
+			return
+		}
+		message = r.currentFolderMessage("Permanently delete the current folder ", targets[0], " and everything in it?")
+	}
+	r.openPurgeConfirm(message, func() {
 		var firstErr error
 		removed := 0
 		for _, target := range targets {
@@ -253,7 +315,7 @@ func (r *Root) openRemoveConfirm() {
 			r.activity.Logger.Action(activitylog.CategoryFileOps, fmt.Sprintf("permanently removed %d item(s)", removed))
 		}
 		r.panel.deselectAll()
-		r.reloadPanel(firstErr)
+		r.reloadAfterDelete(targets, removed, firstErr)
 	})
 }
 
@@ -286,6 +348,16 @@ func (r *Root) openRemoveConfirmRemote(remote remotefs.Client, targets []string,
 	if explainNoTrash {
 		message = fmt.Sprintf("A remote connection has no trash to move %s into — permanently delete instead?", what)
 	}
+	if r.isCurrentFolder(targets) {
+		if r.refuseFilesystemRoot(targets[0]) {
+			return
+		}
+		after := " and everything in it?"
+		if explainNoTrash {
+			after = " and everything in it? (no trash on a remote connection)"
+		}
+		message = r.currentFolderMessage("Permanently delete the current folder ", targets[0], after)
+	}
 	r.openPurgeConfirm(message, func() {
 		var firstErr error
 		removed := 0
@@ -313,7 +385,7 @@ func (r *Root) openRemoveConfirmRemote(remote remotefs.Client, targets []string,
 			r.activity.Logger.Action(activitylog.CategoryFileOps, fmt.Sprintf("permanently removed %d remote item(s)", removed))
 		}
 		r.panel.deselectAll()
-		r.reloadPanel(firstErr)
+		r.reloadAfterDelete(targets, removed, firstErr)
 	})
 }
 
@@ -415,16 +487,16 @@ func (r *Root) openEmptyTrashConfirm() {
 		r.showError(err)
 		return
 	}
-	items, err := fsops.ListTrash(dir)
+	count, err := fsops.CountTrash(dir)
 	if err != nil {
 		r.showError(err)
 		return
 	}
-	if len(items) == 0 {
+	if count == 0 {
 		return
 	}
 
-	r.openPurgeConfirm(fmt.Sprintf("Permanently empty the trash (%d items)?", len(items)), func() {
+	r.openPurgeConfirm(fmt.Sprintf("Permanently empty the trash (%d items)?", count), func() {
 		n, err := fsops.EmptyTrash(dir)
 		if err != nil {
 			r.activity.Logger.Error(activitylog.CategoryFileOps, fmt.Sprintf("empty trash: %v", err))
@@ -456,13 +528,22 @@ func (r *Root) openEmptyTrashConfirm() {
 // user's own explicit request, rather than that binding sitting unused
 // as a pure duplicate of a key that already existed.
 func (r *Root) TrashShortcut() {
-	if r.acceptsGlobalShortcut() {
+	if r.AcceptsDeleteShortcut() {
 		r.moveSelectionToTrash()
 	}
 }
 
+// AcceptsDeleteShortcut reports whether Entf/Ctrl+Delete may act on files:
+// only while the file list has the focus. acceptsGlobalShortcut alone is
+// not enough — the path field and the AI Consigliere input are no overlays,
+// so Entf meant for a character there used to trash the file under the
+// cursor.
+func (r *Root) AcceptsDeleteShortcut() bool {
+	return r.acceptsPlainKeyCommand()
+}
+
 func (r *Root) PurgeShortcut() {
-	if r.acceptsGlobalShortcut() {
+	if r.AcceptsDeleteShortcut() {
 		r.openRemoveConfirm()
 	}
 }
@@ -579,6 +660,19 @@ func (r *Root) openConfirm(message, confirmLabel string, action func()) {
 	// onto it. Callers that genuinely should not survive their own
 	// confirmation close themselves first (see openPurgeConfirm).
 	r.pushOverlay(confirmPage, r.confirmDialog, nil)
+}
+
+// confirmPending reports whether openConfirm's dialog is waiting for an
+// answer, possibly below something else. Whatever wants to ask a question
+// out of the background has to check this first: a second openConfirm
+// swaps the question and its action under the user's hands.
+func (r *Root) confirmPending() bool {
+	for _, frame := range r.overlayStack {
+		if frame.page == confirmPage {
+			return true
+		}
+	}
+	return false
 }
 
 // openPurgeConfirm is openConfirm with the wording every permanent
@@ -707,7 +801,7 @@ func (r *Root) describeTrashRows(dir string) (map[string]rowDescription, bool) {
 
 	descriptions := make(map[string]rowDescription, len(items))
 	for _, item := range items {
-		descriptions[item.Path(trashDir)] = rowDescription{name: item.OriginalPath, modTime: item.DeletedAt}
+		descriptions[item.Path(trashDir)] = rowDescription{name: item.OriginalPath, modTime: item.DeletedAt.Local()} // recorded in UTC, shown like every other time
 	}
 	return descriptions, true
 }

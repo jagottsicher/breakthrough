@@ -486,9 +486,10 @@ type Panel struct {
 	archiveRemoteClient remotefs.Client
 
 	// selected holds the absolute paths currently checked in the checkbox
-	// column. Reset on every successful load() — selection is scoped to
-	// the directory currently on screen, not carried across navigation,
-	// matching how most file managers treat it.
+	// column. Reset whenever another directory is shown — selection is
+	// scoped to the directory currently on screen, not carried across
+	// navigation, matching how most file managers treat it. A reload of
+	// the same directory keeps it (see applyEntries).
 	selected map[string]bool
 
 	// clipboardPaths/clipboardCut mirror the app-wide clipboard's own
@@ -627,7 +628,7 @@ type Panel struct {
 	searchMode bool
 
 	// searchEntries holds every result gathered so far while
-	// searchMode is true — see appendSearchResult/renderSearchEntries.
+	// searchMode is true — see appendSearchResults/renderSearchEntries.
 	searchEntries []searchResultEntry
 
 	// searchStatusText/searchStatusColor mirror whatever setSearchStatus/
@@ -672,10 +673,11 @@ type Panel struct {
 	// own searchMode branch). Left nil the same as onSearchEscape.
 	onOpenSearchResult func(path string, line int)
 
-	// onExitSearchResults reports activateRow leaving search mode by
-	// jumping to a filename (or archive-member) match's own real
-	// location — every case besides onOpenSearchResult's own "stay in
-	// search mode" one above. Root wires this to cancelSearch: a real
+	// onExitSearchResults reports the panel leaving search mode: by
+	// activateRow jumping to a filename (or archive-member) match's own
+	// real location — every case besides onOpenSearchResult's own "stay
+	// in search mode" one above — or by any other load replacing the
+	// results (see applyEntries). Root wires this to cancelSearch: a real
 	// user report — clicking a result to jump to it, then watching the
 	// still-running search silently overwrite the panel with search
 	// results again moments later, because nothing had actually told it
@@ -779,6 +781,12 @@ type Panel struct {
 	// Modified column "Deletion time" instead of its usual "Modify time
 	// (mtime)" while it's true.
 	inTrashView bool
+
+	// tableShowsSearch reports whether the table's rows are search
+	// results. searchMode can't answer that inside applyEntries:
+	// activateRow already cleared it by then, while the old rows (and
+	// their marks) are still search results, not this directory's own.
+	tableShowsSearch bool
 }
 
 // rowDescription overrides one row's own display name and Modified-
@@ -1577,6 +1585,9 @@ func (p *Panel) loadAsync(dir string, done func(error)) {
 // matching load's own original "always tear down, regardless of
 // whether the new directory could actually be read" contract.
 func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error {
+	if p.searchMode && p.onExitSearchResults != nil {
+		p.onExitSearchResults() // a search still running would write its next result over abs' own listing
+	}
 	p.searchMode = false
 	if p.leavingArchive(abs) {
 		p.archivePath = ""
@@ -1669,6 +1680,22 @@ func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error
 	// matters).
 	curRow, _ := p.table.GetSelection()
 
+	// A reload of the same directory can move every row (a running paste
+	// adds files, a filter or the sort order changes), so both the cursor
+	// and the marks are carried over by path, never by row number: the
+	// next "d" has to hit the file it was aimed at. Marks of entries that
+	// are gone or filtered out are dropped — nothing invisible may stay
+	// marked.
+	var cursorPath string
+	var marked map[string]bool
+	if !newDirectory && !p.tableShowsSearch {
+		if ref, ok := p.rowRef(curRow); ok {
+			cursorPath = ref.path
+		}
+		marked = p.selected
+	}
+	p.tableShowsSearch = false
+
 	p.table.Clear()
 	p.selected = make(map[string]bool)
 	p.lastNameClickRow = -1 // see its own doc comment: a rebuilt table's row indices mean something new
@@ -1687,6 +1714,7 @@ func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error
 	p.sizeColumnsFor(entries)
 
 	row := 0
+	cursorRow := -1 // where cursorPath is now; -1: gone, or it was the leading ".." row, which never moves
 	if parent := filepath.Dir(abs); parent != abs {
 		p.addRow(row, rowRef{path: parent, name: "..", isDir: true, checkable: false, entryType: fsops.TypeDir})
 		row++
@@ -1727,6 +1755,13 @@ func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error
 			size:       e.Size,
 			modTime:    e.ModTime,
 		})
+		if entryPath == cursorPath {
+			cursorRow = row
+		}
+		if marked[entryPath] {
+			p.selected[entryPath] = true
+			p.table.GetCell(row, colCheckbox).SetText(checkboxText(true))
+		}
 		row++
 	}
 
@@ -1767,6 +1802,10 @@ func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error
 		// entirely rather than depending on it to happen to fire.
 		p.table.SetOffset(0, 0)
 		p.focusRow(0) // top of the listing — see this func's own doc comment
+	} else if cursorRow >= 0 {
+		if cursorRow != curRow {
+			p.focusRow(cursorRow)
+		}
 	} else if last := p.table.GetRowCount() - 1; curRow > last {
 		// Same directory reloading in place (a Trash/Remove, a "zr"
 		// manual refresh, ...) with the cursor left sitting past the
@@ -1781,8 +1820,8 @@ func (p *Panel) applyEntries(abs string, entries []fsops.Entry, err error) error
 		// and the panel shows no selection whatsoever until pressing
 		// Down once first.
 		//
-		// Deliberately only the out-of-range case, not every
-		// same-directory reload: a rename (say) can leave curRow still
+		// Deliberately only the out-of-range case once the cursor's own
+		// file is gone: a rename (say) can leave curRow still
 		// perfectly in range while pointing at a different file than
 		// before, since the renamed entry itself moved to wherever its
 		// new name now sorts — re-selecting unconditionally here would
@@ -1832,6 +1871,7 @@ func (p *Panel) showSearchResults() {
 		p.searchBrowsePath = p.path
 	}
 	p.searchMode = true
+	p.tableShowsSearch = true
 	p.searchEntries = nil
 	p.selected = make(map[string]bool) // selection scoped to what's on screen, same rule load() already follows for a real directory
 	p.lastNameClickRow = -1            // see its own doc comment: a rebuilt table's row indices mean something new
@@ -1844,7 +1884,7 @@ func (p *Panel) showSearchResults() {
 // (Entry — Name always the result's own real full path, never
 // overwritten) with the text actually shown for it (display):
 // identical to Entry.Name for a filename match, or "path:line: text"
-// for a content match (see appendSearchResult). Kept separate from
+// for a content match (see newSearchResultEntry). Kept separate from
 // Entry.Name itself, rather than folding the line/text into it,
 // specifically because a content search can report the *same* path
 // more than once — once per matching line, unless "First hit" is
@@ -1860,7 +1900,7 @@ type searchResultEntry struct {
 	archiveHit bool // true for an archive-member match — see rowRef.archiveHit's own doc comment
 }
 
-// appendSearchResult adds one streamed result — classified via
+// newSearchResultEntry prepares one streamed result — classified via
 // fsops.DescribeEntry, the exact same per-entry classification a real
 // directory listing gives each of its own children (symlink
 // resolution, broken-symlink detection, mount-point check — see its
@@ -1884,13 +1924,9 @@ type searchResultEntry struct {
 // entry.Size/etc. below: this is deliberately the archive's own real
 // classification, not a guess at the matched member's.
 //
-// Re-renders immediately, one result at a time: search results arrive
-// slowly enough (one find/grep process, one match at a time) that
-// re-sorting and redrawing on every single one stays imperceptible,
-// and immediate feedback — rows appearing one by one as they're found
-// — matches this dialog's own existing "watch it stream in" feel,
-// unchanged from before this mode existed.
-func (p *Panel) appendSearchResult(res search.Result) {
+// Touches the filesystem (one stat per result), so callers build entries
+// off the UI goroutine — see Root.streamSearchResults.
+func newSearchResultEntry(res search.Result) searchResultEntry {
 	entry := fsops.DescribeEntry(res.Path)
 	entry.Name = res.Path
 	display := res.Path
@@ -1902,9 +1938,17 @@ func (p *Panel) appendSearchResult(res search.Result) {
 	case res.ArchiveMember != "":
 		display = res.Path + " -> " + res.ArchiveMember
 	}
-	p.searchEntries = append(p.searchEntries, searchResultEntry{
+	return searchResultEntry{
 		Entry: entry, display: display, line: res.Line, archiveHit: res.ArchiveMember != "",
-	})
+	}
+}
+
+// appendSearchResults adds a batch of results and redraws once for all
+// of them: every redraw re-sorts and rebuilds the whole table, so doing
+// it per result made the time spent on a search grow with the square of
+// its number of hits.
+func (p *Panel) appendSearchResults(entries []searchResultEntry) {
+	p.searchEntries = append(p.searchEntries, entries...)
 	p.renderSearchEntries()
 }
 
@@ -1980,7 +2024,7 @@ func (p *Panel) setSearchStatusColor(c tcell.Color) {
 // and redraws every row from searchEntries. There's no ListDir call to
 // repeat the way a real directory's own sort change re-triggers one
 // (see load's own doc comment) — searchEntries already holds
-// everything there is to show; appendSearchResult and a sort-key
+// everything there is to show; appendSearchResults and a sort-key
 // change while search results are showing (see setSortKey) both just
 // call this again directly.
 //
@@ -1996,13 +2040,22 @@ func (p *Panel) setSearchStatusColor(c tcell.Color) {
 // take an interface.
 //
 // Explicitly re-applies each row's own checked state from p.selected
-// afterward: unlike load() (which always resets p.selected right
+// afterward: unlike load() (which rebuilds p.selected right
 // before its own addRow loop, so addRow's own hardcoded "unchecked"
 // starting glyph is already correct there), this re-render must
 // preserve whatever was already checked across a sort-key change or a
 // newly-streamed-in result — addRow itself has no way to know that on
 // its own; it always draws a fresh checkbox unchecked.
+//
+// The cursor stays on the entry it was on for the same reason: a result
+// streaming in above it would otherwise silently swap what Enter is
+// about to open. Left alone on the first row, where a user who hasn't
+// moved yet expects to stay.
 func (p *Panel) renderSearchEntries() {
+	cursorRow, cursorCol := p.table.GetSelection()
+	cursorRef, haveCursor := p.rowRef(cursorRow)
+	haveCursor = haveCursor && cursorRow > 0
+
 	sorted := append([]searchResultEntry(nil), p.searchEntries...)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].IsDir != sorted[j].IsDir {
@@ -2032,6 +2085,10 @@ func (p *Panel) renderSearchEntries() {
 		})
 		if p.selected[e.Name] {
 			p.setChecked(row, true)
+		}
+		if haveCursor && row != cursorRow && e.Name == cursorRef.path && e.display == cursorRef.name {
+			p.table.Select(row, cursorCol)
+			haveCursor = false
 		}
 	}
 	p.buildColumnHeader()
@@ -4322,6 +4379,7 @@ func (p *Panel) pushHistoryEntry(entry historyEntry) {
 func (p *Panel) restoreHistoryEntry(entry historyEntry, done func(error)) {
 	if entry.isSearch() {
 		p.searchMode = true
+		p.tableShowsSearch = true
 		p.searchEntries = append([]searchResultEntry(nil), entry.searchEntries...)
 		p.selected = make(map[string]bool)
 		p.lastNameClickRow = -1 // see its own doc comment: a rebuilt table's row indices mean something new
@@ -4430,14 +4488,40 @@ func (p *Panel) navigateAndSelect(target string, done func(error)) {
 // prompting, remotefs.RecordAttempt — is entirely the caller's own
 // responsibility (see connectdialog.go); this only ever runs once
 // that has already succeeded.
+//
+// Root() is listed before anything on p changes. If that fails, client is
+// closed and p stays exactly as it was: a panel already marked remote but
+// still showing local rows would send a delete of one of those rows to
+// the remote host.
 func (p *Panel) connectRemote(client remotefs.Client, conn remotefs.Connection) error {
+	root, err := filepath.Abs(client.Root())
+	if err != nil {
+		_ = client.Close()
+		return err
+	}
+	entries, err := client.ListDir(root)
+	if err != nil {
+		_ = client.Close()
+		return err
+	}
 	if p.remote != nil {
 		_ = p.remote.Close()
 	}
+	return p.switchFilesystem(client, conn, root, entries)
+}
+
+// switchFilesystem points p at another filesystem (client nil: the local
+// one) with dir, already listed as entries, on screen. Nothing carries
+// over: the same path string means a different file there.
+func (p *Panel) switchFilesystem(client remotefs.Client, conn remotefs.Connection, dir string, entries []fsops.Entry) error {
 	p.remote = client
 	p.remoteConn = conn
 	p.history = nil
-	if err := p.load(client.Root()); err != nil {
+	p.historyIdx = 0
+	p.loadToken++ // a load of the old filesystem still in flight is stale now
+	p.loading = false
+	p.path = "" // so applyEntries never takes dir for a mere reload
+	if err := p.applyEntries(dir, entries, nil); err != nil {
 		return err
 	}
 	p.pushHistoryEntry(historyEntry{path: p.path})
@@ -4454,19 +4538,20 @@ func (p *Panel) disconnectRemote() error {
 	if p.remote == nil {
 		return nil
 	}
-	_ = p.remote.Close()
-	p.remote = nil
-	p.remoteConn = remotefs.Connection{}
-	p.history = nil
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = "/"
 	}
-	if err := p.load(home); err != nil {
-		return err
+	entries, err := fsops.ListDir(home)
+	if err != nil && home != "/" {
+		home = "/"
+		entries, err = fsops.ListDir(home)
 	}
-	p.pushHistoryEntry(historyEntry{path: p.path})
-	return nil
+	if err != nil {
+		return err // nothing local to show; stay connected rather than half disconnected
+	}
+	_ = p.remote.Close()
+	return p.switchFilesystem(nil, remotefs.Connection{}, home, entries)
 }
 
 // isRemote reports whether p is currently attached to a remote session
@@ -4842,6 +4927,7 @@ func buildHeaderSpans(abs string, theme config.ResolvedTheme, connected bool, fi
 		parts := strings.Split(rest, "/")
 		for i, part := range parts {
 			current += "/" + part
+			part = tview.Escape(part) // a directory may be called "[red]"
 			width := tview.TaggedStringWidth(part)
 			spans = append(spans, headerSpan{start: col, end: col + width, action: actionNavigate, target: current})
 			b.WriteString(part)
@@ -5069,7 +5155,11 @@ func (p *Panel) finishEdit(key tcell.Key) {
 // character. Completing in place has neither problem and is closer to
 // what bash actually does.
 func (p *Panel) completePath() {
-	matches := p.completions(p.headerEdit.GetText())
+	listDir := fsops.ListDir
+	if p.remote != nil {
+		listDir = p.remote.ListDir
+	}
+	matches := p.completionsIn(listDir, p.headerEdit.GetText())
 	if len(matches) == 0 {
 		return
 	}
@@ -5083,13 +5173,23 @@ func (p *Panel) completePath() {
 // user typed (including a leading "~" or a relative path) rather than the
 // resolved absolute form, so completing doesn't rewrite the field into
 // something the user didn't type.
+//
+// Always completes local paths, which is what its callers outside the
+// path field (the bash line, the Options screen) mean even on a remote
+// panel — see completePath for the one that has to follow the panel.
 func (p *Panel) completions(currentText string) []string {
+	return p.completionsIn(fsops.ListDir, currentText)
+}
+
+// completionsIn is completions with the directory listing to match
+// against supplied by the caller.
+func (p *Panel) completionsIn(listDir func(string) ([]fsops.Entry, error), currentText string) []string {
 	dir, prefix := "", currentText
 	if idx := strings.LastIndex(currentText, "/"); idx >= 0 {
 		dir, prefix = currentText[:idx+1], currentText[idx+1:]
 	}
 
-	entries, err := fsops.ListDir(p.resolvePath(dir))
+	entries, err := listDir(filepath.Clean(p.resolvePath(dir)))
 	if err != nil {
 		return nil
 	}

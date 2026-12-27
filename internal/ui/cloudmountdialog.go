@@ -662,24 +662,42 @@ func (r *Root) saveCloudMountEntry() (rclone.MountEntry, bool) {
 		return rclone.MountEntry{}, false
 	}
 	entry := rclone.MountEntry{RemoteName: remoteName, Target: target, Identifier: identifier, Tags: tags}
+	save := rclone.AddMountEntry
 	if r.cloud.MountDialogEditTarget != "" {
-		// Removed before adding, not updated in place — AddMountEntry's
-		// own duplicate-Target refusal (see internal/rclone/config.go)
-		// would otherwise block saving an edit that leaves Target
-		// unchanged (Identifier/Tags-only edits are the common case).
-		// This same remove-then-add also covers the Target-did-change
-		// case uniformly, with no separate code path needed for it.
-		if err := rclone.RemoveMountEntry(r.cloud.MountDialogEditTarget); err != nil {
-			r.showError(err)
-			return rclone.MountEntry{}, false
+		save = func(entry rclone.MountEntry) error {
+			return replaceCloudMountEntry(r.cloud.MountDialogEditTarget, entry)
 		}
 	}
-	if err := rclone.AddMountEntry(entry); err != nil {
+	if err := save(entry); err != nil {
 		r.showError(err)
 		return rclone.MountEntry{}, false
 	}
 	r.cloud.MountDialogEditTarget = ""
 	return entry, true
+}
+
+// replaceCloudMountEntry saves entry in place of the one for oldTarget, in
+// a single write: removing first and adding afterwards lost the old entry
+// whenever the new one was refused. Refuses a Target any other entry
+// already has, for rclone.AddMountEntry's own reason.
+func replaceCloudMountEntry(oldTarget string, entry rclone.MountEntry) error {
+	entries, err := rclone.LoadMountEntries()
+	if err != nil {
+		return err
+	}
+	replaced := false
+	for i, e := range entries {
+		switch e.Target {
+		case oldTarget:
+			entries[i], replaced = entry, true
+		case entry.Target:
+			return fmt.Errorf("rclone: %s is already configured as a cloud mount", entry.Target)
+		}
+	}
+	if !replaced { // removed from elsewhere while the dialog was open
+		entries = append(entries, entry)
+	}
+	return rclone.SaveMountEntries(entries)
 }
 
 // runSaveCloudMount is the "OK" button's own action — saves the

@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"time"
@@ -18,6 +19,25 @@ import (
 // still eat most of a short poll interval for nothing once a server is
 // simply down.
 const imapDialTimeout = 10 * time.Second
+
+// imapExchangeTimeout bounds everything after connecting: a server that
+// accepts the connection but then stops answering would otherwise keep
+// UnreadCount, and with it every later poll, waiting forever. A var so a
+// test doesn't have to wait it out.
+var imapExchangeTimeout = 30 * time.Second
+
+// closeAfterTimeout calls closeConn once imapExchangeTimeout is up, which
+// makes whatever is still waiting on that connection return. The returned
+// func ends the watch and reports whether that has happened. Not a
+// deadline on the connection: imapclient keeps resetting those itself.
+func closeAfterTimeout(closeConn func() error) (timedOut func() bool) {
+	timer := time.AfterFunc(imapExchangeTimeout, func() { _ = closeConn() })
+	return func() bool { return !timer.Stop() }
+}
+
+func errIMAPNoAnswer() error {
+	return fmt.Errorf("no answer within %s", imapExchangeTimeout)
+}
 
 // IMAPDefaultPort/IMAPDefaultStartTLSPort are the two conventional IMAP
 // ports — 993 for implicit TLS (the connection itself is TLS from the
@@ -100,11 +120,23 @@ func (s IMAPSource) Name() string {
 // otherwise.
 var imapDial = func(cfg IMAPConfig) (*imapclient.Client, error) {
 	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.port()))
-	options := &imapclient.Options{Dialer: &net.Dialer{Timeout: imapDialTimeout}}
-	if cfg.StartTLS {
-		return imapclient.DialStartTLS(addr, options)
+	dialer := &net.Dialer{Timeout: imapDialTimeout}
+	if !cfg.StartTLS {
+		return imapclient.DialTLS(addr, &imapclient.Options{Dialer: dialer})
 	}
-	return imapclient.DialTLS(addr, options)
+
+	// What imapclient.DialStartTLS does, except for keeping hold of the
+	// connection: the STARTTLS exchange has no timeout of its own.
+	conn, err := dialer.Dial("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	timedOut := closeAfterTimeout(conn.Close)
+	client, err := imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: &tls.Config{ServerName: cfg.Host}})
+	if timedOut() {
+		return nil, errIMAPNoAnswer()
+	}
+	return client, err
 }
 
 // UnreadCount dials the server (see imapDial), logs in (password from
@@ -127,6 +159,16 @@ func (s IMAPSource) UnreadCount() (int, error) {
 	}
 	defer func() { _ = client.Close() }() // tearing down regardless; nothing left to do if this itself fails
 
+	timedOut := closeAfterTimeout(client.Close)
+	n, err := s.countUnseen(client, creds)
+	if timedOut() && err != nil {
+		return 0, fmt.Errorf("imap %s: %w", s.cfg.Host, errIMAPNoAnswer())
+	}
+	return n, err
+}
+
+// countUnseen is UnreadCount's own exchange over an open connection.
+func (s IMAPSource) countUnseen(client *imapclient.Client, creds netrcCredentials) (int, error) {
 	if err := client.Login(creds.Login, creds.Password).Wait(); err != nil {
 		return 0, fmt.Errorf("imap %s: login: %w", s.cfg.Host, err)
 	}

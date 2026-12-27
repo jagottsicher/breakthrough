@@ -499,7 +499,7 @@ func (r *Root) renderConnectionMenu() {
 		// the whole group still connects — see the column constants'
 		// own doc comment for why only User is selectable.
 		table.SetCell(thisRow, connectionMenuColUser,
-			tview.NewTableCell(entry.User).
+			tview.NewTableCell(tview.Escape(entry.User)).
 				SetTextColor(color).
 				SetSelectable(true).
 				SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColUser)))
@@ -509,13 +509,13 @@ func (r *Root) renderConnectionMenu() {
 				SetSelectable(false).
 				SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColAt)))
 		table.SetCell(thisRow, connectionMenuColHost,
-			tview.NewTableCell(entry.HostPort()).
+			tview.NewTableCell(tview.Escape(entry.HostPort())).
 				SetTextColor(color).
 				SetSelectable(false).
 				SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColHost)))
 		if expanded {
 			table.SetCell(thisRow, connectionMenuColIdentifier,
-				tview.NewTableCell(entry.Identifier).
+				tview.NewTableCell(tview.Escape(entry.Identifier)).
 					SetTextColor(color).
 					SetSelectable(false).
 					SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColIdentifier)))
@@ -533,7 +533,7 @@ func (r *Root) renderConnectionMenu() {
 			// reintroduces the same problem the moment a terminal is
 			// wider than that guess.
 			table.SetCell(thisRow, connectionMenuTagsColumn(expanded),
-				tview.NewTableCell(strings.Join(entry.Tags, ", ")).
+				tview.NewTableCell(tview.Escape(strings.Join(entry.Tags, ", "))).
 					SetTextColor(color).
 					SetSelectable(false).
 					SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuTagsColumn(expanded))))
@@ -621,24 +621,24 @@ func (r *Root) renderConnectionMenu() {
 		// "just entry.User" shape the SFTP branch just above already
 		// uses for its own label cell.
 		table.SetCell(thisRow, connectionMenuColUser,
-			tview.NewTableCell(entry.RemoteName).
+			tview.NewTableCell(tview.Escape(entry.RemoteName)).
 				SetTextColor(color).
 				SetSelectable(true).
 				SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColUser)))
 		table.SetCell(thisRow, connectionMenuColAt, blankConnectionMenuCell())
 		table.SetCell(thisRow, connectionMenuColHost,
-			tview.NewTableCell(shortenPathLastSegments(entry.Target, connectionMenuCloudTargetSegments)).
+			tview.NewTableCell(tview.Escape(shortenPathLastSegments(entry.Target, connectionMenuCloudTargetSegments))).
 				SetTextColor(color).
 				SetSelectable(false).
 				SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColHost)))
 		if expanded {
 			table.SetCell(thisRow, connectionMenuColIdentifier,
-				tview.NewTableCell(entry.Identifier).
+				tview.NewTableCell(tview.Escape(entry.Identifier)).
 					SetTextColor(color).
 					SetSelectable(false).
 					SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuColIdentifier)))
 			table.SetCell(thisRow, connectionMenuTagsColumn(expanded),
-				tview.NewTableCell(strings.Join(entry.Tags, ", ")).
+				tview.NewTableCell(tview.Escape(strings.Join(entry.Tags, ", "))).
 					SetTextColor(color).
 					SetSelectable(false).
 					SetClickedFunc(r.clickConnectionMenuCell(thisRow, connectionMenuTagsColumn(expanded))))

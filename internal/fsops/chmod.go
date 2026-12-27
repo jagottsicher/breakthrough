@@ -52,7 +52,11 @@ func ChmodDirsRecursive(path string, mode os.FileMode) error {
 		if !d.IsDir() {
 			return nil
 		}
-		return Chmod(p, mode)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return Chmod(p, KeepSpecialBits(mode, info.Mode()))
 	})
 }
 
@@ -78,6 +82,13 @@ func ChmodFilesRecursive(path string, mode os.FileMode) error {
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		return Chmod(p, mode)
+		return Chmod(p, KeepSpecialBits(mode, info.Mode()))
 	})
+}
+
+// KeepSpecialBits adds current's setuid/setgid/sticky bits to mode. No
+// permission editor here shows them, so changing something else must not
+// silently drop them — a shared directory would lose its setgid bit.
+func KeepSpecialBits(mode, current os.FileMode) os.FileMode {
+	return mode | current&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)
 }

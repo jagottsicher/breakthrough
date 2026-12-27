@@ -1420,37 +1420,32 @@ func TestMaybeReloadPasteAffectedTabsReloadsWhileConflictDialogOpen(t *testing.T
 // other half: a tick where job.remaining hasn't moved since the last
 // reload (mid-copy on one large file, or simply no tick has landed
 // exactly when an item finished) must not reload at all. Pinned via a
-// manual checkbox selection surviving (or not) across the call, since
-// Panel.load unconditionally clears it even for a same-path reload
-// that changes nothing else — a reliable, already-established way to
-// detect whether a reload actually ran without needing a mock.
+// file created behind the panel's back, which only a reload can list.
 func TestMaybeReloadPasteAffectedTabsSkipsWhenNothingChanged(t *testing.T) {
 	destDir := t.TempDir()
-	existing := filepath.Join(destDir, "existing.txt")
-	if err := os.WriteFile(existing, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	r, err := NewRoot(tview.NewApplication(), destDir)
 	if err != nil {
 		t.Fatalf("NewRoot: %v", err)
 	}
-
 	job := newPasteTestJob(r, false, destDir, 1)
 	job.lastReloadedRemaining = job.remaining // as if a reload already ran and saw today's count
-	r.panel.selected[existing] = true         // a selection unrelated to this paste
+	unlisted := filepath.Join(destDir, "unlisted.txt")
+	if err := os.WriteFile(unlisted, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	r.maybeReloadPasteAffectedTabs(job)
-	if !r.panel.selected[existing] {
-		t.Error("nothing changed since the last reload — this call should have been skipped, not clearing an unrelated selection")
+	if _, ok := rowForPath(r.panel, unlisted); ok {
+		t.Error("nothing changed since the last reload — this call should have been skipped")
 	}
 
 	job.remaining-- // now something actually did change
 	r.maybeReloadPasteAffectedTabs(job)
-	if r.panel.selected[existing] {
+	if _, ok := rowForPath(r.panel, unlisted); !ok {
 		t.Error("remaining changed since the last reload — this call should have actually reloaded")
 	}
 	if job.lastReloadedRemaining != job.remaining {
-		t.Errorf("lastReloadedRemaining = %d, want %d (updated to match)", job.lastReloadedRemaining, job.remaining)
+		t.Errorf("lastReloadedRemaining = %d, want it caught up to remaining = %d", job.lastReloadedRemaining, job.remaining)
 	}
 }
 
@@ -1470,6 +1465,7 @@ func TestApplyPasteOneResultClearsClipboardAfterCut(t *testing.T) {
 	r.clipboardCut = true
 
 	job := newPasteTestJob(r, true, dir, 1)
+	job.items = []string{src}
 	r.applyPasteOneResult(job, src, filepath.Join(dir, "moved.txt"), nil)
 
 	if r.clipboard != nil {
@@ -1505,6 +1501,7 @@ func TestApplyPasteOneResultClearsClipboardHighlightAndCountsAfterCut(t *testing
 	}
 
 	job := newPasteTestJob(r, true, dir, 1)
+	job.items = []string{src}
 	r.applyPasteOneResult(job, src, filepath.Join(dir, "moved.txt"), nil)
 
 	if r.clipboardDirs != 0 || r.clipboardFiles != 0 {
