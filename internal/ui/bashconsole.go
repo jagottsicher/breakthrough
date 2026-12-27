@@ -687,6 +687,7 @@ func fullScreenShellArgs(command string) []string {
 // cleanly arrive — the same reasoning appendBashHistory's own doc
 // comment gives for its own best-effort failures.
 func waitForEscape() {
+	reclaimTerminal()
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
 		return

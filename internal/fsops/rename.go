@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -25,9 +26,9 @@ func Rename(path, newName string) (string, error) {
 
 	dest := filepath.Join(filepath.Dir(path), newName)
 
-	if _, err := os.Lstat(dest); err == nil {
+	if _, err := os.Lstat(dest); err == nil && !onlyCaseChanges(path, dest) {
 		return "", fmt.Errorf("fsops: %s already exists", dest)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
 
@@ -35,4 +36,28 @@ func Rename(path, newName string) (string, error) {
 		return "", err
 	}
 	return dest, nil
+}
+
+// onlyCaseChanges reports whether dest exists only because the filesystem
+// doesn't tell upper from lower case (the default on macOS): it is path
+// itself, by the name it is about to get. Being the same file isn't enough,
+// since on a case-sensitive filesystem both names can be hard links to one
+// file, and then dest has an entry of its own in the directory.
+func onlyCaseChanges(path, dest string) bool {
+	if !strings.EqualFold(filepath.Base(path), filepath.Base(dest)) {
+		return false
+	}
+	from, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	to, err := os.Lstat(dest)
+	if err != nil || !os.SameFile(from, to) {
+		return false
+	}
+	entries, err := os.ReadDir(filepath.Dir(dest))
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == filepath.Base(dest) })
 }

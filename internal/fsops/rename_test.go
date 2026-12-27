@@ -72,3 +72,39 @@ func TestRenameDestinationExists(t *testing.T) {
 		t.Errorf("original file should still exist after a refused rename: %v", err)
 	}
 }
+
+// On a filesystem that doesn't tell upper from lower case, the new name
+// already "exists": it is the file itself.
+func TestRenameOnlyChangingCase(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "readme.txt")
+	if err := os.WriteFile(old, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rename(old, "README.txt"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "README.txt" {
+		t.Errorf("the directory holds %v, want only README.txt", entries)
+	}
+}
+
+// Two hard links to one file are the same file too, but renaming one onto
+// the other would do nothing and still report success.
+func TestRenameOntoAHardLinkDifferingInCase(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "readme.txt")
+	if err := os.WriteFile(old, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(old, filepath.Join(dir, "README.txt")); err != nil {
+		t.Skipf("no such pair of names here: %v", err)
+	}
+	if _, err := Rename(old, "README.txt"); err == nil {
+		t.Error("renamed onto another entry, want it refused")
+	}
+}

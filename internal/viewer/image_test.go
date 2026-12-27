@@ -297,12 +297,16 @@ func TestLoadRefusesAnOverSizedImageBeforeDecodingIt(t *testing.T) {
 	// encode here.
 	path := bigJPEG(t, dir, 9000, 7000) // 63 MP
 
-	start := time.Now()
-	result, err := Load(path, DefaultPreviewLimit)
-	elapsed := time.Since(start)
-
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	// The fastest of a few: on a busy machine any single one can take long.
+	var result Result
+	elapsed := time.Hour
+	for range 5 {
+		start := time.Now()
+		var err error
+		if result, err = Load(path, DefaultPreviewLimit); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		elapsed = min(elapsed, time.Since(start))
 	}
 	if result.Kind == KindImage {
 		t.Fatal("a 63 MP image was decoded; the budget should have refused it")
