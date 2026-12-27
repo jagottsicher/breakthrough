@@ -48,8 +48,8 @@
     },
     {
       "path": ".gitignore",
-      "size": 1428,
-      "sha256": "04193425f4ffd3028704810ec99bbb517339b69b515a97cbe9fc63498dac8917"
+      "size": 770,
+      "sha256": "877d94745beb3b4083f7e3858253dbaed5e92fe35810719beb087d3728012dcf"
     },
     {
       "path": ".golangci.yml",
@@ -73893,5 +73893,5 @@
       "line": 120
     }
   ],
-  "merkle_root": "b6ecdf2a4d20b0c2bac51670f4b84715a519c4ee5a02ecff7c6e62039085977b"
+  "merkle_root": "3e31a441b1ec720cd837cd1f6fc35949512497660e4cd38f409babbbcd26fa9d"
 }
