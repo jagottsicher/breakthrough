@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -146,9 +147,6 @@ func TestCompressAndExtractAnyName(t *testing.T) {
 		a.press("z", "r")
 		a.waitFor("only the archive in the list", func(string) bool { return len(a.entries()) == 1 })
 
-		a.press("g", "g", "Down", "j", "e")
-		a.waitFor("both in the list again", func(string) bool { return len(a.entries()) == 2 })
-		a.must(os.Remove(archive))
 		want := map[string]string{}
 		for name, content := range files {
 			want[strings.Map(func(r rune) rune {
@@ -161,6 +159,13 @@ func TestCompressAndExtractAnyName(t *testing.T) {
 		if strings.Contains(item, "\xe9") {
 			want = files // strings.Map would replace the invalid byte
 		}
+		// Only once everything is back may the archive go: until then
+		// it is still being read.
+		packed := "from/" + filepath.Base(archive)
+		a.press("g", "g", "Down", "j", "e")
+		a.wantTree(with(want, map[string]string{packed: a.read(packed)}))
+		a.waitFor("both in the list again", func(string) bool { return len(a.entries()) == 2 })
+		a.must(os.Remove(archive))
 		a.wantExactly(want)
 	})
 }

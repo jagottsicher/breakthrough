@@ -188,11 +188,14 @@ func (w *world) add(files map[string]string) {
 	}
 }
 
-// config writes the user's own configuration file.
+// config writes the user's own configuration file. The time for the second
+// key of a chord is always the longest there is: a busy machine can take
+// more than the default four seconds from one key to the next.
 func (w *world) config(lines ...string) {
 	w.t.Helper()
 	dir := filepath.Join(w.home, ".config", "breakthrough")
 	w.must(os.MkdirAll(dir, 0o700))
+	lines = append([]string{"chord_timeout_ms = 10000"}, lines...)
 	w.must(os.WriteFile(filepath.Join(dir, "config"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 }
 
@@ -364,6 +367,9 @@ func (w *world) openSized(cols, rows int, args ...string) *app {
 // start is openSized without waiting for the file list.
 func (w *world) start(cols, rows int, args ...string) *app {
 	w.t.Helper()
+	if _, err := os.Stat(filepath.Join(w.home, ".config", "breakthrough", "config")); err != nil {
+		w.config()
+	}
 	running <- struct{}{}
 	cmd := exec.Command(program, args...)
 	cmd.Dir, cmd.Env = w.work, w.env
@@ -518,8 +524,11 @@ func (a *app) send(s string) {
 // write, it proves nothing: what matters is always checked with see,
 // notSee, or wantTree, which wait for as long as it takes.
 func (a *app) settle() {
-	const quiet = 40 * time.Millisecond
-	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	a.settleFor(40 * time.Millisecond)
+}
+
+func (a *app) settleFor(quiet time.Duration) {
+	for deadline := time.Now().Add(time.Second + quiet); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if time.Since(time.Unix(0, a.output.Load())) > quiet {
 			return
 		}
@@ -674,11 +683,17 @@ func (a *app) choose(first, answer string) {
 	a.press("Enter")
 }
 
+// completeFrame is how long to wait before looking for a place to click. A
+// dialog arrives in pieces, and its title, which often says the same as its
+// button, comes first.
+const completeFrame = 200 * time.Millisecond
+
 // click presses the left mouse button on the first place text is shown, the
 // rightmost one in its row: a dialog's title and buttons repeat words.
 func (a *app) click(text string) {
 	a.t.Helper()
 	a.see(text)
+	a.settleFor(completeFrame)
 	for y, line := range strings.Split(a.screen(), "\n") {
 		if x := strings.LastIndex(line, text); x >= 0 {
 			a.clickAt(len([]rune(line[:x])), y)
@@ -692,6 +707,7 @@ func (a *app) clickButton(label string) {
 	a.t.Helper()
 	button := regexp.MustCompile(`(?:^\s?|\s\s)` + regexp.QuoteMeta(label) + `(?:\s\s|$)`)
 	a.waitFor("the button "+label, func(s string) bool { return button.MatchString(s) })
+	a.settleFor(completeFrame)
 	lines := strings.Split(a.screen(), "\n")
 	for y := len(lines) - 1; y >= 0; y-- { // buttons are at the bottom
 		if at := button.FindStringIndex(lines[y]); at != nil {

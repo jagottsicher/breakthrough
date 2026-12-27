@@ -228,11 +228,20 @@ func TestArchiveFormats(t *testing.T) {
 				a.choose("Yes, extract", "Yes, extract")
 			}
 			a.lists("data/", "data"+tc.ext)
-			w.must(os.Remove(w.path("data" + tc.ext)))
 			want := files
-			if tc.ext == ".zip" || tc.ext == ".7z" { // these store what a link points to
-				want = with(files, map[string]string{"data/link": "one"})
+			copied := with(files, map[string]string{"data/link": "one"})
+			switch tc.ext {
+			case ".zip": // stores what a link points to
+				want = copied
+			case ".7z": // either, depending on its version
+				a.waitFor("the link or a copy", func(string) bool { _, err := os.Lstat(w.path("data/link")); return err == nil })
+				if info, err := os.Lstat(w.path("data/link")); err == nil && info.Mode().IsRegular() {
+					want = copied
+				}
 			}
+			packed := "data" + tc.ext
+			a.wantTree(with(want, map[string]string{packed: w.read(packed)}))
+			w.must(os.Remove(w.path(packed)))
 			a.wantExactly(want)
 		})
 	}

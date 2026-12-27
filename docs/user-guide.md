@@ -814,8 +814,9 @@ Whichever tool a format needs has to actually be on `$PATH` — a missing
 one is reported by name ("`zstd` not found on \$PATH — install it
 first…") rather than a bare, buried "command not found".
 
-A symlink is stored as a symlink in every tar variant. `zip` and `7z`
-store a copy of what it points to instead.
+A symlink is stored as a symlink in every tar variant. `zip` stores a
+copy of what it points to instead, and `7z` does one or the other,
+depending on its version.
 
 No "Compress to .rar": [Extract](#extract) can open an existing RAR
 archive (the real, freeware `unrar` binary), but creating one needs the
