@@ -814,6 +814,9 @@ Whichever tool a format needs has to actually be on `$PATH` — a missing
 one is reported by name ("`zstd` not found on \$PATH — install it
 first…") rather than a bare, buried "command not found".
 
+A symlink is stored as a symlink in every tar variant. `zip` and `7z`
+store a copy of what it points to instead.
+
 No "Compress to .rar": [Extract](#extract) can open an existing RAR
 archive (the real, freeware `unrar` binary), but creating one needs the
 proprietary `rar` command-line tool instead — not something this app
@@ -851,7 +854,8 @@ The destination depends on whether a split is currently active:
 
 If a file or folder that the archive would create at its top level
 already exists in a local destination, Extract asks before overwriting
-it.
+it. What is in a `.tar.zst` can't be told beforehand, so there it always
+asks.
 
 `jE`/"Extract, del org" additionally moves the original archive
 to the Trash, but only once extraction has actually succeeded. If that
