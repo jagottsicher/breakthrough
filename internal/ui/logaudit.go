@@ -292,7 +292,7 @@ func (r *Root) recomputeLogAuditCombined() {
 // /var/log/nginx/access.log.1 to the same size at the same cron tick)
 // would otherwise produce the exact same key and silently serve one
 // host's entries for the other's family — a real case this app's own
-// remote-vs-local separation rule (see CLAUDE.md) requires guarding
+// remote-vs-local separation rule requires guarding
 // against, not "belt and suspenders".
 func logAuditCacheKey(identity string, f logview.CandidateFile) string {
 	return identity + "|" + logAuditFileKey(f)
@@ -826,6 +826,7 @@ func (r *Root) tickLogAuditFollow(entries []logview.Entry, files, skipped, exclu
 	stayedAtTail := rowCount > 1 && cur == tailRow
 
 	r.log.AllEntries = entries
+	r.log.ErrCount, r.log.WarnCount = countLogAuditErrWarn(entries)
 	r.log.Files = files
 	r.log.Skipped = skipped
 	r.log.Excluded = excluded

@@ -176,7 +176,11 @@ type gitBreachState struct {
 	// the Status box's own severity line (renderGitBreachStatus) and
 	// whether "C"/"A"/"K" (Continue/Abort/Skip — see
 	// gitbreachoperation.go) do anything at all.
-	Operation           git.Operation
+	Operation git.Operation
+	// Action names the background command currently running ("" for none)
+	// and ActionCancel stops it — see runGitBreachAction.
+	Action              string
+	ActionCancel        context.CancelFunc
 	MainOwner           gitBreachMainOwnerKind
 	DiffCancel          context.CancelFunc
 	DiffScroll          map[string]int
@@ -231,8 +235,9 @@ type gitBreachState struct {
 	DiffSplitStartRows []int
 }
 
-// gitBreachFetchTimeout bounds how long "jg" itself, and every
-// subsequent reload (see reloadGitBreach), waits on git before giving
+// gitBreachFetchTimeout bounds how long "jg" itself, every quick
+// action on the index or a ref (see gitBreachActionTimeout for the slow
+// ones), and every subsequent reload (see reloadGitBreach), waits on git before giving
 // up — the same reasoning statusBarGitStatusTimeout already documents,
 // just more generous (3s vs. 500ms): this is a deliberate, explicit
 // action, not a once-a-second clock tick competing with other segments.
@@ -554,7 +559,11 @@ func (r *Root) toggleGitBreachStage() {
 
 	var err error
 	if gr.kind == gitBreachRowStaged {
-		err = git.Unstage(ctx, r.gitBreach.Root, []string{gr.path})
+		paths := []string{gr.path}
+		if gr.code == 'R' { // the old name's own staged deletion belongs to it
+			paths = append(paths, gr.origPath)
+		}
+		err = git.Unstage(ctx, r.gitBreach.Root, paths)
 	} else {
 		err = git.Stage(ctx, r.gitBreach.Root, []string{gr.path})
 	}
@@ -672,16 +681,12 @@ func (r *Root) openGitBreachCommitPrompt() {
 // commitGitBreach runs the actual commit and reloads — errors (most
 // commonly git's own pre-commit hook rejecting the message, or nothing
 // staged if the state changed out from under the user between opening
-// the prompt and submitting it) surface the same way every other
-// failed action in this app does, via showError.
+// the prompt and submitting it) surface on top of the dashboard, see
+// applyGitBreachAction.
 func (r *Root) commitGitBreach(message string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.Commit(ctx, r.gitBreach.Root, message); err != nil {
-		r.showError(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
+	r.runGitBreachAction("commit", func(ctx context.Context, root string) error {
+		return git.Commit(ctx, root, message)
+	}, nil)
 }
 
 // openGitBreachCheckout is Enter on the Branches table — checks out
@@ -707,8 +712,7 @@ func (r *Root) openGitBreachCheckout() {
 	// Untracked files deliberately don't trigger this: they're not part
 	// of any branch's own content, so a checkout never silently carries
 	// one across the way a tracked, uncommitted change could — git
-	// itself still refuses loudly (surfaced via checkoutGitBreachBranch's
-	// own showError) in the one case an untracked file actually would be
+	// itself still refuses loudly (surfaced by applyGitBreachAction) in the one case an untracked file actually would be
 	// overwritten.
 	st := r.gitBreach.Status
 	if len(st.Staged) > 0 || len(st.Unstaged) > 0 || len(st.Conflicts) > 0 {
@@ -730,14 +734,9 @@ func (r *Root) openGitBreachCheckout() {
 // would be exactly the kind of silent staleness this project's own
 // "reflect the real, current state" convention exists to avoid.
 func (r *Root) checkoutGitBreachBranch(branch string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.Checkout(ctx, r.gitBreach.Root, branch); err != nil {
-		r.showError(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("checkout", func(ctx context.Context, root string) error {
+		return git.Checkout(ctx, root, branch)
+	}, nil)
 }
 
 // openGitBreachMerge is "m" on the Branches table's own Branches sub-
@@ -790,14 +789,9 @@ func (r *Root) openGitBreachMerge() {
 // deliberately avoids from the start, same as
 // resolveGitBreachConflictSection.
 func (r *Root) mergeGitBreachBranch(branch string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.Merge(ctx, r.gitBreach.Root, branch); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("merge", func(ctx context.Context, root string) error {
+		return git.Merge(ctx, root, branch)
+	}, nil)
 }
 
 // openGitBreachCreateWorktree is "w" on a Branches row — creates a new
@@ -827,14 +821,14 @@ func (r *Root) openGitBreachCreateWorktree() {
 		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.AddWorktree(ctx, r.gitBreach.Root, path, branch.Name); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(path))
+	from := r.panel.path
+	r.runGitBreachAction("worktree creation", func(ctx context.Context, root string) error {
+		return git.AddWorktree(ctx, root, path, branch.Name)
+	}, func() {
+		if r.panel.path == from { // unless the user has moved on meanwhile
+			r.showError(r.panel.load(path))
+		}
+	})
 }
 
 // openGitBreachPullRequest is "o" on a Branches row — opens that
@@ -908,14 +902,9 @@ func (r *Root) openGitBreachGitFlowFeatureStart() {
 		return
 	}
 	r.openGitBreachPrompt("New git-flow feature name ", 56, func(name string) {
-		ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-		defer cancel()
-		if err := git.GitFlowFeatureStart(ctx, r.gitBreach.Root, name); err != nil {
-			r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-			return
-		}
-		r.reloadGitBreach()
-		r.showError(r.panel.load(r.panel.path))
+		r.runGitBreachAction("git-flow start", func(ctx context.Context, root string) error {
+			return git.GitFlowFeatureStart(ctx, root, name)
+		}, nil)
 	})
 }
 
@@ -949,14 +938,9 @@ func (r *Root) openGitBreachGitFlowFeatureFinish() {
 }
 
 func (r *Root) runGitBreachGitFlowFeatureFinish(name string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.GitFlowFeatureFinish(ctx, r.gitBreach.Root, name); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("git-flow finish", func(ctx context.Context, root string) error {
+		return git.GitFlowFeatureFinish(ctx, root, name)
+	}, nil)
 }
 
 // openGitBreachDeleteBranch is "d" on the Branches table — always
@@ -1886,14 +1870,9 @@ func (r *Root) openGitBreachCherryPick() {
 // name, tag name, or commit hash, all equally valid arguments to `git
 // cherry-pick`.
 func (r *Root) cherryPickGitBreachCommit(ref string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.CherryPick(ctx, r.gitBreach.Root, ref); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("cherry-pick", func(ctx context.Context, root string) error {
+		return git.CherryPick(ctx, root, ref)
+	}, nil)
 }
 
 // openGitBreachRefPicker opens r.picker listing every ref already on
@@ -1928,7 +1907,7 @@ func (r *Root) openGitBreachRefPicker(excludeHash string, onPick func(ref string
 			continue // picking a commit against itself is never useful
 		}
 		hash, label := other.Hash, other.Short+" "+other.Subject
-		r.picker.AddItem(label, "", 0, func() {
+		r.picker.AddItem(tview.Escape(label), "", 0, func() {
 			r.hideOverlay()
 			onPick(hash)
 		})
@@ -2163,14 +2142,9 @@ func (r *Root) openGitBreachStashApply() {
 // change which files exist on disk in the exact directory the panel is
 // already showing.
 func (r *Root) applyGitBreachStash(ref string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.StashApply(ctx, r.gitBreach.Root, ref); err != nil {
-		r.showError(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("stash apply", func(ctx context.Context, root string) error {
+		return git.StashApply(ctx, root, ref)
+	}, nil)
 }
 
 // openGitBreachStashPop is "p" on the Stash table — apply-then-drop in
@@ -2214,14 +2188,9 @@ func (r *Root) openGitBreachStashPop() {
 // plain showError, left alone as out of this change's own scope (see
 // the Phase A tags-tab fix's own doc comment on this exact bug class).
 func (r *Root) popGitBreachStash(ref string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.StashPop(ctx, r.gitBreach.Root, ref); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
-	r.showError(r.panel.load(r.panel.path))
+	r.runGitBreachAction("stash pop", func(ctx context.Context, root string) error {
+		return git.StashPop(ctx, root, ref)
+	}, nil)
 }
 
 // openGitBreachStashDrop is "d" on the Stash table — always confirms

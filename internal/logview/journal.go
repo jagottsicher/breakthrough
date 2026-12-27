@@ -1,7 +1,6 @@
 package logview
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -77,21 +76,21 @@ func ReadJournal(ctx context.Context, opts JournalOptions) ([]Entry, error) {
 		return nil, err
 	}
 
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	// A record over the limit (an embedded core dump) no longer decodes
+	// and is skipped; reading on past it matters, since journalctl would
+	// otherwise block on a full pipe and Wait below never return.
 	var entries []Entry
 	n := 0
-	for scanner.Scan() {
-		line := scanner.Text()
+	scanErr := forEachLine(stdout, 4*maxLineLen, func(line string) bool {
 		if strings.TrimSpace(line) == "" {
-			continue
+			return true
 		}
 		n++
 		if e, ok := decodeJournalLine(line, n); ok {
 			entries = append(entries, e)
 		}
-	}
-	scanErr := scanner.Err()
+		return true
+	})
 	waitErr := cmd.Wait()
 	if waitErr != nil {
 		msg := strings.TrimSpace(stderr.String())

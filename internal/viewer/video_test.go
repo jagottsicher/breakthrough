@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +112,42 @@ func TestLoadVideoThumbnailContextHonoursCancellation(t *testing.T) {
 
 	if _, _, err := LoadVideoThumbnailContext(ctx, path); err == nil {
 		t.Error("a cancelled context still produced a thumbnail — mpv ran to completion")
+	}
+}
+
+// TestLooksLikeVideoPathTellsTypeScriptFromTransportStream: Look on an
+// ordinary TypeScript file used to start (or ask to install) mpv.
+func TestLooksLikeVideoPathTellsTypeScriptFromTransportStream(t *testing.T) {
+	packets := func(size, syncAt int) []byte {
+		b := make([]byte, 3*size)
+		for i := syncAt; i < len(b); i += size {
+			b[i] = 0x47
+		}
+		return b
+	}
+	cases := map[string]struct {
+		content []byte
+		want    bool
+	}{
+		"app.ts":      {[]byte("Go = 1; // starts with the sync byte\n" + strings.Repeat("export const x = 1;\n", 30)), false},
+		"empty.ts":    {nil, false},
+		"module.mts":  {[]byte("export {};\n"), false},
+		"stream.ts":   {packets(188, 0), true},
+		"camera.mts":  {packets(192, 4), true},
+		"UPPER.TS":    {packets(188, 0), true},
+		"missing.ts":  {nil, false},
+		"another.mp4": {[]byte("whatever"), true},
+	}
+	dir := t.TempDir()
+	for name, c := range cases {
+		path := filepath.Join(dir, name)
+		if name != "missing.ts" {
+			if err := os.WriteFile(path, c.content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := LooksLikeVideoPath(path); got != c.want {
+			t.Errorf("LooksLikeVideoPath(%s) = %v, want %v", name, got, c.want)
+		}
 	}
 }

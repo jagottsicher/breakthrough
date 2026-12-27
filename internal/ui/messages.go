@@ -313,10 +313,10 @@ func (r *Root) renderMessagesRow(row int, m notify.Message) {
 	r.messagesTable.SetCell(row, messagesColTime, timeCell)
 
 	text := truncateMiddle(m.Text, r.messagesMessageColumnWidth())
-	messageCell := tview.NewTableCell(text).
-		SetTextColor(messagesLevelColor(m.Level, r.theme)).
-		SetSelectable(true).
-		SetClickedFunc(r.clickMessagesCell(row, messagesColMessage))
+	messageCell := tview.NewTableCell(tview.Escape(text)). // a file name may well contain "[...]"
+								SetTextColor(messagesLevelColor(m.Level, r.theme)).
+								SetSelectable(true).
+								SetClickedFunc(r.clickMessagesCell(row, messagesColMessage))
 	r.messagesTable.SetCell(row, messagesColMessage, messageCell)
 
 	closeCell := tview.NewTableCell(" " + messagesCloseGlyph + " ").

@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -2293,5 +2295,137 @@ func TestFinishSearchEditTabCommitsContentBeforeLeavingIt(t *testing.T) {
 
 	if r.search.ContentValue != "needle" {
 		t.Errorf("search.ContentValue = %q, want %q committed before Tab moved focus on", r.search.ContentValue, "needle")
+	}
+}
+
+// appendSearchResult adds one result the way a batch of one does — the
+// shape most panel tests want.
+func (p *Panel) appendSearchResult(res search.Result) {
+	p.appendSearchResults([]searchResultEntry{newSearchResultEntry(res)})
+}
+
+// TestBatchSearchResultsRendersFarLessOftenThanItReceives pins the fix
+// for a search's own cost growing with the square of its hits: one full
+// re-sort and redraw per single result froze the UI from about a
+// thousand hits on.
+func TestBatchSearchResultsRendersFarLessOftenThanItReceives(t *testing.T) {
+	const n = 5000
+	results := make(chan search.Result)
+	go func() {
+		defer close(results)
+		for i := range n {
+			results <- search.Result{Path: "/nonexistent", Line: i + 1}
+		}
+	}()
+
+	var renders int
+	var lines []int
+	count, limited := batchSearchResults(t.Context(), results, n+1, func(batch []searchResultEntry) {
+		renders++
+		for _, e := range batch {
+			lines = append(lines, e.line)
+		}
+	})
+	if count != n || limited {
+		t.Errorf("count, limited = %d, %v, want %d, false", count, limited, n)
+	}
+	if renders > n/50 {
+		t.Errorf("%d renders for %d results, want them batched", renders, n)
+	}
+	if len(lines) != n {
+		t.Fatalf("shown %d results, want every one of %d", len(lines), n)
+	}
+	for i, l := range lines {
+		if l != i+1 {
+			t.Fatalf("result %d has line %d, want arrival order kept", i, l)
+		}
+	}
+}
+
+func TestBatchSearchResultsShowsFirstResultImmediatelyAndStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	results := make(chan search.Result, 1)
+	results <- search.Result{Path: "/nonexistent"} // never closed: the search is still running
+
+	shown, done := make(chan int, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		batchSearchResults(ctx, results, 10, func(b []searchResultEntry) { shown <- len(b) })
+	}()
+	select {
+	case <-shown:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first result was never shown")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not stop once cancelled")
+	}
+}
+
+func TestBatchSearchResultsStopsAtLimit(t *testing.T) {
+	results := make(chan search.Result, 10)
+	for range 10 {
+		results <- search.Result{Path: "/nonexistent"}
+	}
+	shown := 0
+	count, limited := batchSearchResults(t.Context(), results, 4, func(b []searchResultEntry) { shown += len(b) })
+	if count != 4 || !limited || shown != 4 {
+		t.Errorf("count=%d limited=%v shown=%d, want 4, true, 4", count, limited, shown)
+	}
+}
+
+func TestFinishSearchStatusLine(t *testing.T) {
+	for name, tt := range map[string]struct {
+		count   int
+		limited bool
+		err     error
+		want    string
+	}{
+		"found":   {count: 3, want: "Done — 3 found"},
+		"none":    {want: "Done — 0 found"},
+		"limited": {count: 50, limited: true, want: "Stopped after 50 found"},
+		"failed":  {err: errors.New("invalid regular expression: missing ] in [a] [red"), want: "invalid regular expression"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := NewRoot(tview.NewApplication(), t.TempDir())
+			if err != nil {
+				t.Fatalf("NewRoot: %v", err)
+			}
+			cancelled := false
+			r.search.Cancel = func() { cancelled = true }
+			r.panel.showSearchResults()
+			r.finishSearch(search.Request{}, tt.count, tt.limited, tt.err)
+			if !strings.Contains(r.panel.searchStatusText, tt.want) {
+				t.Errorf("status = %q, want it to contain %q", r.panel.searchStatusText, tt.want)
+			}
+			if (r.panel.searchStatusColor == r.theme.EntryError) != (tt.err != nil) {
+				t.Errorf("status color = %v, want the error color only for a failure", r.panel.searchStatusColor)
+			}
+			if tt.err != nil && !strings.Contains(r.panel.header.GetText(true), tt.err.Error()) {
+				t.Errorf("header shows %q, want the message exactly as it is: %q", r.panel.header.GetText(true), tt.err)
+			}
+			if !cancelled {
+				t.Error("the search (and its animation) should be stopped")
+			}
+		})
+	}
+}
+
+// TestStreamedSearchResultKeepsCursorOnItsEntry: a result sorting above
+// the cursor must not swap which entry Enter is about to open.
+func TestStreamedSearchResultKeepsCursorOnItsEntry(t *testing.T) {
+	p := newTestPanel(t, t.TempDir())
+	p.showSearchResults()
+	p.appendSearchResult(search.Result{Path: "/x/m.txt"})
+	p.appendSearchResult(search.Result{Path: "/x/n.txt"})
+	p.table.Select(1, colName)
+
+	p.appendSearchResult(search.Result{Path: "/x/a.txt"})
+	row, _ := p.table.GetSelection()
+	if ref, _ := p.rowRef(row); ref.path != "/x/n.txt" {
+		t.Errorf("cursor is on %q, want it to stay on /x/n.txt", ref.path)
 	}
 }

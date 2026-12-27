@@ -73,6 +73,10 @@ func logAuditTimelineBuckets(entries []logview.Entry, bucketCount int) (counts [
 	if first || !maxT.After(minT) {
 		return nil, nil, time.Time{}, time.Time{}, false
 	}
+	// Local time for everything derived from here: the labels, and the
+	// range a selection writes into the Time field, which reads it back
+	// as local time.
+	minT, maxT = minT.Local(), maxT.Local()
 
 	span := maxT.Sub(minT)
 	counts = make([]int, bucketCount)

@@ -36,6 +36,11 @@ type Tracker struct {
 	// Tracker, the same as before persistence existed; only
 	// NewTrackerWithPersistence ever sets it.
 	persistPath string
+
+	// saveMu serializes save, from taking its snapshot to the file being
+	// in place — separate from mu so nobody reading the list ever waits
+	// for a disk.
+	saveMu sync.Mutex
 }
 
 // NewTracker returns an empty Tracker, ready for immediate use.

@@ -59,6 +59,19 @@ func (r *Root) showError(err error) {
 	r.errorGeneration++
 }
 
+// showBackgroundError is showError for a failure the user didn't just
+// cause: something running in the background went wrong while a dialog may
+// be open. It appears on top of that dialog instead of closing it —
+// typed text would be lost, and a paste waiting in its conflict dialog
+// would be left without an answer.
+func (r *Root) showBackgroundError(err error) {
+	if !r.layoutErrorView(err) {
+		return
+	}
+	r.pushOverlay(errorPage, r.errorView, nil)
+	r.errorGeneration++
+}
+
 // layoutErrorView sets errorView's own text and rect from err — the
 // shared body showError and showTransientErrorOverOverlay both need
 // before deciding, each its own way, how to actually display it

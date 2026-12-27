@@ -7,6 +7,8 @@
 // startDir. That directory also becomes the header's Start button target.
 // "breakthrough --version" (or "-v") prints version information instead
 // of starting the TUI — see the version/commit/date/builtBy vars below.
+// "breakthrough --help" (or "-h") prints the command line usage; any other
+// flag is refused — see unknownFlag.
 // "breakthrough --debug" redirects this process's own stderr to a log
 // file for the whole run instead of starting normally — see
 // enableDebugMode (debug.go) — a real, user-reported crash that came
@@ -52,8 +54,44 @@ var (
 	builtBy = "source"
 )
 
+// usage is what --help prints. Kept to the command line itself; the keys
+// are documented in the application's own help and in the manual page.
+const usage = `Usage: breakthrough [--debug] [PATH]
+       breakthrough --version | --help
+
+A mouse-and-menu-driven file manager for the terminal.
+
+  PATH           directory to open (default: the current directory)
+      --debug    write stderr, including any crash, to a log file
+  -v, --version  print version information and exit
+  -h, --help     print this help and exit
+
+Press ? inside breakthrough for all keys, Ctrl+Q to quit.
+`
+
+// unknownFlag returns the first argument that looks like a flag but isn't
+// one, or "". Starting anyway would hide a typo ("--degub") behind a TUI
+// that quietly does something else than what was asked for.
+func unknownFlag(args []string) string {
+	known := []string{"--debug", "--version", "-v", "--help", "-h"}
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") && !slices.Contains(known, arg) {
+			return arg
+		}
+	}
+	return ""
+}
+
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
+	if flag := unknownFlag(os.Args[1:]); flag != "" {
+		fmt.Fprintf(os.Stderr, "breakthrough: unknown option %q (a directory of that name can be opened as %q)\n\n%s", flag, "./"+flag, usage)
+		os.Exit(2)
+	}
+	if slices.Contains(os.Args[1:], "--help") || slices.Contains(os.Args[1:], "-h") {
+		fmt.Print(usage)
+		return
+	}
+	if slices.Contains(os.Args[1:], "--version") || slices.Contains(os.Args[1:], "-v") {
 		fmt.Printf("breakthrough %s (commit %s, built %s by %s)\n", version, commit, date, builtBy)
 		return
 	}
@@ -457,8 +495,10 @@ func run() error {
 			// is tview's own TextArea binding for "delete forward" (the
 			// same as the physical Delete key), and losing that while
 			// typing a command would be a real, working feature silently
-			// broken.
-			if !root.AcceptsGlobalShortcut() {
+			// broken. The same goes for every other text field (the path
+			// header, the AI Consigliere input): only the file list itself
+			// takes Entf as "delete this file".
+			if !root.AcceptsDeleteShortcut() {
 				return event
 			}
 			if event.Modifiers()&tcell.ModCtrl != 0 {

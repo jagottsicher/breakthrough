@@ -129,3 +129,37 @@ func TestWriterCloseIsNilSafe(t *testing.T) {
 		t.Errorf("(*Writer)(nil).Close() = %v, want nil", err)
 	}
 }
+
+// TestOpenWriterKeepsTheLogPrivate: the log names every file worked on
+// and every command run. A world-readable log is narrowed; anything
+// stricter is somebody's own choice and stays.
+func TestOpenWriterKeepsTheLogPrivate(t *testing.T) {
+	for _, tc := range []struct{ before, want os.FileMode }{
+		{0, 0o600}, // not there yet
+		{0o644, 0o600},
+		{0o640, 0o640},
+		{0o200, 0o200},
+	} {
+		path := filepath.Join(t.TempDir(), "breakthrough.log")
+		if tc.before != 0 {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, tc.before); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w, err := OpenWriter(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Close()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != tc.want {
+			t.Errorf("mode %04o became %04o, want %04o", tc.before, got, tc.want)
+		}
+	}
+}

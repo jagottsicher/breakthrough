@@ -37,6 +37,8 @@ type PullRequest struct {
 	State  State
 }
 
+func (p PullRequest) isOpen() bool { return p.State == StateOpen || p.State == StateDraft }
+
 // Available reports whether `gh` is on $PATH at all — callers must
 // check this before calling PullRequests/OpenPullRequest and treat a
 // false result as "no icon, no error", never a failure: a missing
@@ -117,6 +119,11 @@ func parsePullRequests(data []byte) (map[string]PullRequest, error) {
 			pr.State = StateDraft
 		default:
 			pr.State = StateOpen
+		}
+		// gh lists the newest first, and a branch name can be reused: an
+		// open pull request wins, then the newest one.
+		if known, ok := prs[r.HeadRefName]; ok && (known.isOpen() || !pr.isOpen()) {
+			continue
 		}
 		prs[r.HeadRefName] = pr
 	}

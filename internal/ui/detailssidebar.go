@@ -840,12 +840,12 @@ func (r *Root) applyDetailsMetadataResult(target string, fields []filemeta.Field
 		r.detailsMetadataState = detailsMetadataErrorMessage(err)
 		routine := errors.Is(err, filemeta.ErrNotSupported) || errors.Is(err, filemeta.ErrNoMetadata) || errors.Is(err, filemeta.ErrPopplerUtilsMissing) || errors.Is(err, filemeta.ErrFfprobeMissing)
 		if !routine {
-			r.showError(fmt.Errorf("reading metadata for %s: %w", target, err))
+			r.showBackgroundError(fmt.Errorf("reading metadata for %s: %w", target, err))
 		}
 	} else {
 		lines := make([]string, len(fields))
 		for i, field := range fields {
-			lines[i] = infoField(field.Label, field.Value)
+			lines[i] = infoField(field.Label, tview.Escape(field.Value))
 		}
 		r.detailsMetadataState = strings.Join(lines, "\n")
 	}
@@ -913,10 +913,10 @@ func detailsStatLines(stat fsops.Info, target string) string {
 		infoField("Group", stat.Group),
 		infoField("Size", sizeWithBytes(stat.Size)),
 		infoFieldDateTime("Modified", stat.ModTime),
-		infoField("Path", stat.Path),
+		infoField("Path", tview.Escape(stat.Path)),
 	)
 	if stat.IsSymlink && stat.LinkTarget != "" {
-		lines = append(lines, infoField("Link target", stat.LinkTarget))
+		lines = append(lines, infoField("Link target", tview.Escape(stat.LinkTarget)))
 	}
 	if stat.MountPoint {
 		lines = append(lines, infoField("Mount point", "yes"))
@@ -925,7 +925,7 @@ func detailsStatLines(stat fsops.Info, target string) string {
 		if chain := fsops.ResolveChain(target); len(chain.Hops) > 1 {
 			// Only shown once there's an actual chain (more than one
 			// hop) — see renderProperties' own identical condition.
-			lines = append(lines, infoField("Chain", formatChain(chain)))
+			lines = append(lines, infoField("Chain", tview.Escape(formatChain(chain))))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -996,7 +996,7 @@ func (r *Root) renderDetailsSidebar() {
 		return
 	}
 	if r.detailsStatErr != nil {
-		r.detailsSidebar.SetText(fmt.Sprintf("(couldn't read this entry: %v)", r.detailsStatErr))
+		r.detailsSidebar.SetText(fmt.Sprintf("(couldn't read this entry: %s)", tview.Escape(r.detailsStatErr.Error())))
 		return
 	}
 
@@ -1221,7 +1221,7 @@ func (r *Root) renderDetailsSidebar() {
 			// letting the size be read as the link's own (see
 			// fsops.DirSize, which resolves the whole chain).
 			sizeText = fmt.Sprintf("Size (du -hs): %s\nof link target: %s",
-				humanSize(*r.detailsDirSize), r.detailsDirSizeMeasured)
+				humanSize(*r.detailsDirSize), tview.Escape(r.detailsDirSizeMeasured))
 		case r.detailsDirSize != nil:
 			// Not infoField: its own fixed 13-column label width is
 			// sized for the short, single-word labels every other stat
@@ -1308,7 +1308,7 @@ func (r *Root) finishDetailsHashComputation(target string, hashes fsops.Hashes, 
 	r.cancelDetailsHashComputation()
 	if err != nil {
 		r.operations.Finish(r.detailsHashOpID, operations.OutcomeFailed, 0, 1, 0, []string{err.Error()})
-		r.showError(err)
+		r.showBackgroundError(err)
 		return
 	}
 	r.operations.Finish(r.detailsHashOpID, operations.OutcomeSucceeded, 1, 0, 0, nil)
@@ -1624,7 +1624,7 @@ func (r *Root) computeDetailsDirSize() {
 			}
 			r.cancelDetailsDirSizeComputation()
 			if !ok {
-				r.showError(fmt.Errorf("computing the size of %s: du failed, isn't installed, or the path couldn't be resolved", target))
+				r.showBackgroundError(fmt.Errorf("computing the size of %s: du failed, isn't installed, or the path couldn't be resolved", target))
 				return
 			}
 			if r.detailsSidebarVisible && r.detailsTarget == target {

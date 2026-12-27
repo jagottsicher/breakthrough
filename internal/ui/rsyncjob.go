@@ -42,6 +42,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -93,12 +94,47 @@ type rsyncJob struct {
 	detail  atomic.Pointer[string]
 }
 
+// errJobPanicked is what a background job reports when its own goroutine
+// panicked: never nil, which would run the success path — for an Extract
+// that includes deleting the original archive.
+var errJobPanicked = errors.New("stopped by an internal error")
+
+// localWorkDir is the directory a background command started from the
+// active panel runs in: the panel's own, or "" (breakthrough's own) for a
+// remote panel, whose path is one on the other machine. Passing that on
+// would make the child's own chdir fail before it ever starts, misreported
+// in a way that reads exactly like the command couldn't find its source.
+func (r *Root) localWorkDir() string {
+	if r.panel.remote != nil {
+		return ""
+	}
+	return r.panel.path
+}
+
+// killWholeGroupOnCancel makes cancelling cmd's context kill everything it
+// started. exec.CommandContext on its own only kills the shell, and
+// whatever that is running at the time would carry on in the background.
+// Needs cmd to lead its own group, which Setsid takes care of.
+func killWholeGroupOnCancel(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+}
+
+// withoutJobControl goes in front of a command run by an interactive shell
+// on a pty. zsh normally just becomes the command, but with an EXIT trap
+// in .zshrc it stays around and moves rsync into a process group of its
+// own, where killWholeGroupOnCancel can't reach it. Silent and harmless in
+// a shell that doesn't know the option.
+const withoutJobControl = "set +m 2>/dev/null; "
+
 // queuedRsync is one backgrounded rsync request startRsyncBackground had
 // to defer because another was already running — see
 // advanceRsyncQueue's own doc comment.
 type queuedRsync struct {
-	job   rsync.Job
-	label string
+	job     rsync.Job
+	label   string
+	workDir string // see reallyStartRsyncBackground
 }
 
 // rsyncProgressLineRegexp parses one line of rsync's own --info=progress2
@@ -135,30 +171,28 @@ var rsyncProgressLineRegexp = regexp.MustCompile(`^\s*\S+\s+(\d+)%\s+(.*\S)\s*$`
 // startPaste already queues a second Paste (see advanceRsyncQueue), or
 // starts job immediately otherwise.
 func (r *Root) startRsyncBackground(job rsync.Job, label string) {
+	workDir := r.localWorkDir()
 	if r.rsync.Job != nil {
-		r.rsync.Queue = append(r.rsync.Queue, queuedRsync{job: job, label: label})
+		r.rsync.Queue = append(r.rsync.Queue, queuedRsync{job: job, label: label, workDir: workDir})
 		r.refreshStatusBar()
 		return
 	}
-	r.reallyStartRsyncBackground(job, label)
+	r.reallyStartRsyncBackground(job, label, workDir)
 }
 
 // reallyStartRsyncBackground is startRsyncBackground's own "actually
 // begin" body — split out the same way reallyStartPaste is, so
 // advanceRsyncQueue can start the next queued run through exactly the
 // same path.
-func (r *Root) reallyStartRsyncBackground(job rsync.Job, label string) {
+//
+// workDir is what a relative Source/Destination resolves against (see
+// localWorkDir) — taken when the user pressed the button, since a queued
+// run may start long after the panel moved elsewhere.
+func (r *Root) reallyStartRsyncBackground(job rsync.Job, label, workDir string) {
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(job.Command())...)
-	// Only ever a real local directory — see runShellCommandFullScreen's
-	// own doc comment for why r.panel.path is skipped outright while the
-	// active panel is a remote connection: it's a path on that other
-	// machine, and passing it here would make the child's own chdir fail
-	// before rsync ever starts, misreported in a way that reads exactly
-	// like rsync itself couldn't find its own remote source file.
-	if r.panel.remote == nil {
-		cmd.Dir = r.panel.path
-	}
+	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(withoutJobControl+job.Command())...)
+	cmd.Dir = workDir
+	killWholeGroupOnCancel(cmd)
 	// Setsid: a real, live-tested finding, not a guess — without this,
 	// the child (an *interactive* shell, per fullScreenShellArgs' own
 	// "-i") inherits breakthrough's own process group and controlling
@@ -223,6 +257,7 @@ func (r *Root) reallyStartRsyncBackground(job rsync.Job, label string) {
 		cancel()
 		_ = ptyMaster.Close()
 		_ = ptySlave.Close()
+		r.operations.Finish(rj.opID, operations.OutcomeFailed, 0, 1, 0, []string{err.Error()})
 		r.showError(fmt.Errorf("rsync: %w", err))
 		r.rsync.Job = nil
 		return
@@ -235,12 +270,12 @@ func (r *Root) reallyStartRsyncBackground(job rsync.Job, label string) {
 	// sees EOF.
 	_ = ptySlave.Close()
 
-	r.safeGo("rsync background", func() { r.finishRsyncJob(rj, nil) }, func() {
+	r.safeGo("rsync background", func() { r.finishRsyncJob(rj, errJobPanicked) }, func() {
 		finishErr := r.watchAndWaitRsync(rj, cmd, ptyMaster, stderr)
 		_ = ptyMaster.Close()
 		r.app.QueueUpdateDraw(func() { r.finishRsyncJob(rj, finishErr) })
 	})
-	r.safeGo("rsync background animation", func() { r.finishRsyncJob(rj, nil) }, func() {
+	r.safeGo("rsync background animation", func() { r.finishRsyncJob(rj, errJobPanicked) }, func() {
 		r.animateRsyncProgress(rj)
 	})
 
@@ -401,7 +436,7 @@ func (r *Root) finishRsyncJob(job *rsyncJob, err error) {
 		// not also show as a spurious error overlay).
 		r.activity.Logger.Error(activitylog.CategoryRsync, fmt.Sprintf("rsync %s: %v", job.label, err))
 		r.notify.Push(notify.LevelError, notify.CategoryRsync, fmt.Sprintf("rsync %s failed: %v", job.label, err))
-		r.showError(err)
+		r.showBackgroundError(err)
 	case !wasCancelled:
 		r.activity.Logger.Action(activitylog.CategoryRsync, fmt.Sprintf("rsync %s", job.label))
 		r.notify.Push(notify.LevelSuccess, notify.CategoryRsync, fmt.Sprintf("rsync %s finished", job.label))
@@ -416,7 +451,9 @@ func (r *Root) finishRsyncJob(job *rsyncJob, err error) {
 	}
 	r.forEachTab(func(p *Panel) {
 		if p.path == job.destPath {
-			r.showError(p.load(p.path))
+			if err := p.load(p.path); err != nil {
+				r.showBackgroundError(err)
+			}
 		}
 	})
 	r.refreshStatusBar()
@@ -453,7 +490,15 @@ func (r *Root) cancelRsyncKeepQueue() {
 	if r.rsync.Job == nil {
 		return
 	}
-	r.rsync.Job.cancel()
+	job := r.rsync.Job
+	job.cancel()
+	if len(r.rsync.Queue) == 0 {
+		return // finishRsyncJob closes it out once the process is gone
+	}
+	// The next run takes this job's place right away, so finishRsyncJob
+	// will not recognize it any more: close its Operation here.
+	r.operations.Finish(job.opID, operations.OutcomeCancelled, 0, 0, 0, nil)
+	r.rsync.Job = nil
 	r.advanceRsyncQueue()
 }
 
@@ -465,5 +510,5 @@ func (r *Root) advanceRsyncQueue() {
 	}
 	next := r.rsync.Queue[0]
 	r.rsync.Queue = r.rsync.Queue[1:]
-	r.reallyStartRsyncBackground(next.job, next.label)
+	r.reallyStartRsyncBackground(next.job, next.label, next.workDir)
 }

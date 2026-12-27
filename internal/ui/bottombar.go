@@ -499,7 +499,7 @@ func (r *Root) buildStatusBar() string {
 	// all — the table itself stays showing whatever it already had the
 	// whole time (see loadAsync's own doc comment on why that's free).
 	if r.panel.loading {
-		write(fmt.Sprintf("Loading %s…", path.Base(r.panel.loadingPath)))
+		write(fmt.Sprintf("Loading %s…", tview.Escape(path.Base(r.panel.loadingPath))))
 		sep()
 	}
 
@@ -513,7 +513,7 @@ func (r *Root) buildStatusBar() string {
 	// does, just a local temp file this app discards either way.
 	r.archiveDownloadCancelSpan = buttonBarSpan{}
 	if r.archiveDownloadCancel != nil {
-		write(fmt.Sprintf("Downloading %s…", path.Base(r.archiveDownloadPath)))
+		write(fmt.Sprintf("Downloading %s…", tview.Escape(path.Base(r.archiveDownloadPath))))
 		write(" ")
 		archiveDownloadCancelStart := col
 		write(wrapColor(r.theme.MutedTextColor, sessionsCloseGlyph))
@@ -912,7 +912,7 @@ func pasteProgressPrefix(job *pasteJob) string {
 func pasteProgressSuffix(job *pasteJob, queued int) string {
 	var b strings.Builder
 	if current := job.currentFile.Load(); current != nil && *current != "" {
-		b.WriteString(filepath.Base(*current))
+		b.WriteString(tview.Escape(filepath.Base(*current)))
 	}
 	if queued > 0 {
 		if b.Len() > 0 {
@@ -953,7 +953,7 @@ func rsyncProgressText(job *rsyncJob, queued int) string {
 			b.WriteByte(' ')
 		}
 	}
-	b.WriteString(job.label)
+	b.WriteString(tview.Escape(job.label))
 
 	if queued > 0 {
 		fmt.Fprintf(&b, " (+%d queued)", queued)
@@ -971,7 +971,7 @@ func rsyncProgressText(job *rsyncJob, queued int) string {
 func compressProgressText(job *compressJob, queued int) string {
 	spinner := hashAnimationFrames[job.animFrame%len(hashAnimationFrames)]
 	elapsed := time.Since(job.startedAt).Round(time.Second)
-	text := fmt.Sprintf("%s %s %s (%s)", spinner, job.verb, job.label, elapsed)
+	text := fmt.Sprintf("%s %s %s (%s)", spinner, job.verb, tview.Escape(job.label), elapsed)
 	if queued > 0 {
 		text += fmt.Sprintf(" (+%d queued)", queued)
 	}
@@ -1931,22 +1931,54 @@ func (r *Root) openRemoteEntryWithCommand(remote remotefs.Client, remotePath, co
 		r.showError(fmt.Errorf("open %s: %w", remotePath, err))
 		return
 	}
-	defer cleanup()
 
 	before, err := os.Stat(localPath)
 	if err != nil {
+		cleanup()
 		r.showError(fmt.Errorf("open %s: %w", remotePath, err))
 		return
 	}
 
-	if err := r.runCommandOnFile(command, localPath, 0); err != nil {
-		r.activity.Logger.Error(activitylog.CategoryShell, fmt.Sprintf("run %s on %s: %v", command, remotePath, err))
-		r.showError(fmt.Errorf("open %s: %w", remotePath, err))
-		return
+	runErr := r.runCommandOnFile(command, localPath, 0)
+	if runErr != nil {
+		r.activity.Logger.Error(activitylog.CategoryShell, fmt.Sprintf("run %s on %s: %v", command, remotePath, runErr))
+		runErr = fmt.Errorf("open %s: %w", remotePath, runErr)
+	} else {
+		r.activity.Logger.Action(activitylog.CategoryShell, fmt.Sprintf("ran %s on %s", command, remotePath))
 	}
-	r.activity.Logger.Action(activitylog.CategoryShell, fmt.Sprintf("ran %s on %s", command, remotePath))
 
-	r.showError(r.finishRemoteEdit(remote, remotePath, localPath, before))
+	r.showError(r.completeRemoteEdit(remote, remotePath, localPath, before, cleanup, runErr))
+}
+
+// completeRemoteEdit is what happens after the program has exited: upload
+// the staged copy if it changed (never after runErr, the program's own
+// failure), then remove it. Except when something failed and that copy
+// holds changes: it is then the only place the user's work still exists —
+// a failed upload may even have cut the remote file short — so it stays,
+// and the returned error says where.
+func (r *Root) completeRemoteEdit(remote remotefs.Client, remotePath, localPath string, before os.FileInfo, cleanup func(), runErr error) error {
+	after, err := os.Stat(localPath)
+	changed := err == nil && fileChanged(before, after)
+
+	if runErr != nil {
+		err = runErr
+	} else if err == nil {
+		err = r.finishRemoteEdit(remote, remotePath, localPath, before)
+	}
+	if err != nil && changed {
+		return fmt.Errorf("%w\nYour edited copy is kept at %s", err, localPath)
+	}
+	cleanup()
+	if err != nil || !changed {
+		return err
+	}
+	return r.panel.load(r.panel.path)
+}
+
+// fileChanged is finishRemoteEdit's own mtime/size compare — see
+// openRemoteEntryWithCommand's doc comment for why not a hash.
+func fileChanged(before, after os.FileInfo) bool {
+	return !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size()
 }
 
 // finishRemoteEdit is editRemoteEntry's own upload-if-changed decision
@@ -1962,7 +1994,7 @@ func (r *Root) finishRemoteEdit(remote remotefs.Client, remotePath, localPath st
 	if err != nil {
 		return err
 	}
-	if after.ModTime().Equal(before.ModTime()) && after.Size() == before.Size() {
+	if !fileChanged(before, after) {
 		return nil // the editor made no change — nothing to upload, remote copy untouched
 	}
 
@@ -1971,7 +2003,7 @@ func (r *Root) finishRemoteEdit(remote remotefs.Client, remotePath, localPath st
 		return fmt.Errorf("uploading changes back to %s: %w", remotePath, err)
 	}
 	r.activity.Logger.Action(activitylog.CategoryRemote, fmt.Sprintf("uploaded changes to %s", remotePath))
-	return r.panel.load(r.panel.path)
+	return nil
 }
 
 // StartClock begins refreshing the status bar's clock display once a

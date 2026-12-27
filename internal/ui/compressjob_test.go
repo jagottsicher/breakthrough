@@ -266,12 +266,11 @@ func TestStartCompressJobQueuesBehindARunningJob(t *testing.T) {
 	}
 }
 
-// TestReallyStartCompressJobRunsInThePanelsOwnDirectory pins
-// reallyStartCompressJob's own cmd construction: cmd.Dir is the local
-// panel's current directory, the same rule runShellCommandFullScreen's
-// own foreground path already follows, so a command built from plain
-// base names (see runCompress) resolves against the right place.
-func TestReallyStartCompressJobRunsInThePanelsOwnDirectory(t *testing.T) {
+// TestReallyStartCompressJobRunsInItsWorkDir pins
+// reallyStartCompressJob's own cmd construction: cmd.Dir is the request's
+// workDir, so a command built from plain base names (see runCompress)
+// resolves against the right place.
+func TestReallyStartCompressJobRunsInItsWorkDir(t *testing.T) {
 	r := newTestRootForCompressJob(t)
 
 	r.reallyStartCompressJob(compressRequest{
@@ -279,7 +278,7 @@ func TestReallyStartCompressJobRunsInThePanelsOwnDirectory(t *testing.T) {
 		errContext: "compress",
 		verb:       "Compressing",
 		label:      "test.zip",
-		destDir:    r.panel.path,
+		workDir:    r.panel.path,
 	})
 	if r.compress.Job == nil {
 		t.Fatal("reallyStartCompressJob did not start a job")
@@ -308,7 +307,7 @@ func TestReallyStartCompressJobSetsSid(t *testing.T) {
 		errContext: "compress",
 		verb:       "Compressing",
 		label:      "test.zip",
-		destDir:    r.panel.path,
+		workDir:    r.panel.path,
 	})
 	if r.compress.Job == nil {
 		t.Fatal("reallyStartCompressJob did not start a job")

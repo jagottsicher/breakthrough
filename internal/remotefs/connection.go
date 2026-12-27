@@ -1,6 +1,10 @@
 package remotefs
 
-import "fmt"
+import (
+	"net"
+	"strconv"
+	"strings"
+)
 
 // defaultSFTPPort is the standard SSH/SFTP port, used whenever a
 // Connection's own Port is left at its zero value — the overwhelmingly
@@ -97,7 +101,7 @@ func (c Connection) Port22IfZero() int {
 
 // Addr returns c's own "host:port" dial target.
 func (c Connection) Addr() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port22IfZero())
+	return joinHostPort(c.Host, c.Port22IfZero())
 }
 
 // HostPort renders c's own "host", plus a ":port" suffix only when it
@@ -107,9 +111,18 @@ func (c Connection) Addr() string {
 // own expanded Host/IP column — see internal/ui's connectionmenu.go).
 func (c Connection) HostPort() string {
 	if c.Port != 0 && c.Port != defaultSFTPPort {
-		return fmt.Sprintf("%s:%d", c.Host, c.Port)
+		return joinHostPort(c.Host, c.Port)
 	}
 	return c.Host
+}
+
+// joinHostPort is net.JoinHostPort (which brackets an IPv6 address),
+// also accepting an address the user already typed in brackets.
+func joinHostPort(host string, port int) string {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // Label renders c the way a shell prompt or `ssh` invocation would —

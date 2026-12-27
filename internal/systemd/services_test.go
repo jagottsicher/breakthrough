@@ -99,7 +99,7 @@ func TestParseUnitsJSONEmptyArrayReturnsEmptySlice(t *testing.T) {
 
 // TestReadReturnsServiceUnits is an integration test against the real
 // systemctl binary — skipped, not failed, wherever it's unavailable,
-// per CLAUDE.md's own "document platform/sandbox limits, don't present
+// per this project's own "document platform/sandbox limits, don't present
 // them as a code bug" rule (systemd/systemctl doesn't exist at all on
 // macOS/BSD).
 func TestReadReturnsServiceUnits(t *testing.T) {

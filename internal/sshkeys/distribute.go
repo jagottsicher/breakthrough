@@ -41,13 +41,15 @@ func ReadPublicKeyLine(dir, name string) (string, error) {
 // that installs pubKeyLine into the *remote* user's own
 // ~/.ssh/authorized_keys — the same end result `ssh-copy-id` produces,
 // built explicitly here instead so this app controls every one of its
-// own three safety properties directly:
+// own four safety properties directly:
 //
 //   - Never a duplicate: grep -qxF checks for the exact line first,
 //     the same idempotency `ssh-copy-id` itself provides.
 //   - Never silently overwritten: an existing authorized_keys is
 //     copied to a timestamped backup right beside it before anything
 //     is appended.
+//   - Never glued onto the key before it: a last line without its own
+//     newline gets one first, or neither of the two keys would work.
 //   - Never a locked-out remote account: ~/.ssh and authorized_keys
 //     itself get their required 700/600 permissions explicitly —
 //     sshd refuses a key installed with looser ones.
@@ -65,6 +67,7 @@ func InstallScript(pubKeyLine string) string {
 		"echo ALREADY_PRESENT; " +
 		"else " +
 		"cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak.\"$(date +%Y%m%d%H%M%S)\" && " +
+		"if [ -n \"$(tail -c 1 ~/.ssh/authorized_keys)\" ]; then echo >> ~/.ssh/authorized_keys; fi && " +
 		"printf '%s\\n' " + quoted + " >> ~/.ssh/authorized_keys && " +
 		"echo ADDED; " +
 		"fi"
@@ -96,7 +99,11 @@ func InstallCommand(host string, port int, user, pubKeyLine string) (string, err
 // -o IdentitiesOnly=yes -i privateKeyPath forces exactly this key, not
 // whichever one an already-loaded agent might offer instead — a false
 // "it works" from a *different*, already-authorized key would defeat
-// the entire point of this check.
+// the entire point of this check. ControlPath=none for the same reason: an
+// already open shared connection would be reused without any key at all.
+// ssh still offers every IdentityFile its own config names for this host,
+// whatever -i says; -v makes it name the one that got in, for
+// CheckTestedKey.
 func TestCommand(host string, port int, user, privateKeyPath string) (string, error) {
 	if err := validateTarget(host, user); err != nil {
 		return "", err
@@ -105,13 +112,45 @@ func TestCommand(host string, port int, user, privateKeyPath string) (string, er
 		return "", errors.New("no private key to test")
 	}
 	opts := []string{
+		"-v",
 		"-o", "BatchMode=yes",
 		"-o", "IdentitiesOnly=yes",
 		"-o", "PasswordAuthentication=no",
 		"-o", "ConnectTimeout=10",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
 		"-i", shellQuoteArg(privateKeyPath),
 	}
 	return sshCommand(host, port, user, opts, "true"), nil
+}
+
+// CheckTestedKey reads the output of a successful TestCommand and returns an
+// error if another key than privateKeyPath was the one accepted. Output that
+// doesn't name any key counts as fine: nothing speaks against it.
+func CheckTestedKey(output, privateKeyPath string) error {
+	const marker = "Server accepts key: "
+	accepted := ""
+	for line := range strings.Lines(output) {
+		if _, key, ok := strings.Cut(line, marker); ok {
+			accepted = strings.TrimSpace(key) // the last one is what got in
+		}
+	}
+	if accepted == "" || strings.HasPrefix(accepted, privateKeyPath+" ") {
+		return nil
+	}
+	return fmt.Errorf("the server let a different key in: %s", accepted)
+}
+
+// WithoutDebugLines drops what -v added to TestCommand's output, leaving
+// ssh's own error message.
+func WithoutDebugLines(output string) string {
+	var b strings.Builder
+	for line := range strings.Lines(output) {
+		if !strings.HasPrefix(line, "debug1: ") && !strings.HasPrefix(line, "OpenSSH_") {
+			b.WriteString(line)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func validateTarget(host, user string) error {

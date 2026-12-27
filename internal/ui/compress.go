@@ -2,9 +2,11 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -86,6 +88,31 @@ type archiveFormat struct {
 	extractOnly bool
 }
 
+// pipedCompress and pipedExtract build "tar | tool" and "tool | tar". A
+// pipe's own exit code is only that of its last command, so a file tar
+// could not read, or a corrupt archive gzip complained about, would pass
+// as a success: both sides therefore report theirs on descriptor 3.
+//
+// Run by sh explicitly: the user's own shell, which runs the command, may
+// not understand any of this (fish, csh).
+func pipedCompress(tool, out string, targets []string) string {
+	// The archive is created first, since that changes the modification
+	// time of a directory tar may be about to read.
+	const script = `out=$1 tool=$2; shift 2; : >"$out" || exit 1
+codes=$({ { tar -cf - "$@" 3>&-; echo $? >&3; } | "$tool" >"$out" 3>&-; echo $? >&3; } 3>&1)
+case $codes in *[1-9]*) exit 1;; esac`
+	return "sh -c " + shellQuoteArg(script) + " sh " + out + " " + tool + " " + strings.Join(targets, " ")
+}
+
+func pipedExtract(tool, archive, destDir string) string {
+	// 141 is SIGPIPE: tar may stop reading at the end-of-archive mark, with
+	// some padding still to come.
+	const script = `
+codes=$({ { "$2" -dc "$1" 3>&-; code=$?; [ $code = 141 ] || echo $code >&3; } | tar -xf - -C "$3" >&2 3>&-; echo $? >&3; } 3>&1)
+case $codes in *[1-9]*) exit 1;; esac`
+	return "sh -c " + shellQuoteArg(script) + " sh " + archive + " " + tool + " " + destDir
+}
+
 // archiveFormats is every Compress/Extract format, in the order the
 // Format dropdown offers them (minus whichever are extractOnly — see
 // compressibleArchiveFormats) — every extension internal/archive also
@@ -95,13 +122,13 @@ type archiveFormat struct {
 // for creating one): a real zstd binary handles both directions here
 // exactly like any of the others.
 //
-// Every tar-based compressed format runs a plain "tar -cf -" (or "tar
-// -x") piped through the one real compressor binary for that
-// extension, rather than relying on tar's own bundled "-z"/"-j"/"-J"
-// support: that support varies by which tar is actually installed
-// (GNU tar vs. macOS/BSD's own bsdtar), while a plain pipe through
-// gzip/bzip2/xz/zstd works identically everywhere those are installed,
-// and lets checkTools name exactly the one binary that's missing.
+// Every tar-based compressed format pipes a plain tar through the one
+// real compressor binary for that extension (see pipedCompress/
+// pipedExtract), rather than relying on tar's own bundled "-z"/"-j"/
+// "-J"/"--zstd": those vary by which tar is actually installed — GNU tar
+// only has "--zstd" since 1.31, OpenBSD's not at all — while the pipe
+// works identically everywhere, and lets checkTools name exactly the one
+// binary that's missing.
 func archiveFormats() []archiveFormat {
 	return []archiveFormat{
 		{
@@ -136,10 +163,10 @@ func archiveFormats() []archiveFormat {
 			compressTools: []string{"tar", "gzip"},
 			extractTools:  []string{"gzip", "tar"},
 			compress: func(out string, targets []string) string {
-				return "tar -cf - " + strings.Join(targets, " ") + " | gzip > " + out
+				return pipedCompress("gzip", out, targets)
 			},
 			extract: func(archive, destDir string) string {
-				return "gzip -dc " + archive + " | tar -x -C " + destDir
+				return pipedExtract("gzip", archive, destDir)
 			},
 			matches: func(lower string) bool {
 				return strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz")
@@ -151,10 +178,10 @@ func archiveFormats() []archiveFormat {
 			compressTools: []string{"tar", "bzip2"},
 			extractTools:  []string{"bzip2", "tar"},
 			compress: func(out string, targets []string) string {
-				return "tar -cf - " + strings.Join(targets, " ") + " | bzip2 > " + out
+				return pipedCompress("bzip2", out, targets)
 			},
 			extract: func(archive, destDir string) string {
-				return "bzip2 -dc " + archive + " | tar -x -C " + destDir
+				return pipedExtract("bzip2", archive, destDir)
 			},
 			matches: func(lower string) bool {
 				return strings.HasSuffix(lower, ".tar.bz2") || strings.HasSuffix(lower, ".tbz2") || strings.HasSuffix(lower, ".tbz")
@@ -166,10 +193,10 @@ func archiveFormats() []archiveFormat {
 			compressTools: []string{"tar", "xz"},
 			extractTools:  []string{"xz", "tar"},
 			compress: func(out string, targets []string) string {
-				return "tar -cf - " + strings.Join(targets, " ") + " | xz > " + out
+				return pipedCompress("xz", out, targets)
 			},
 			extract: func(archive, destDir string) string {
-				return "xz -dc " + archive + " | tar -x -C " + destDir
+				return pipedExtract("xz", archive, destDir)
 			},
 			matches: func(lower string) bool {
 				return strings.HasSuffix(lower, ".tar.xz") || strings.HasSuffix(lower, ".txz")
@@ -181,10 +208,10 @@ func archiveFormats() []archiveFormat {
 			compressTools: []string{"tar", "zstd"},
 			extractTools:  []string{"zstd", "tar"},
 			compress: func(out string, targets []string) string {
-				return "tar -cf - " + strings.Join(targets, " ") + " | zstd > " + out
+				return pipedCompress("zstd", out, targets)
 			},
 			extract: func(archive, destDir string) string {
-				return "zstd -dc " + archive + " | tar -x -C " + destDir
+				return pipedExtract("zstd", archive, destDir)
 			},
 			matches: func(lower string) bool {
 				return strings.HasSuffix(lower, ".tar.zst") || strings.HasSuffix(lower, ".tzst")
@@ -585,12 +612,45 @@ func (r *Root) newCompressContentLayout() *tview.Flex {
 // a real, live-tested failure ("zip warning: name not matched") this
 // case needs "." for instead, the same relative name a real shell
 // prompt would use to mean "everything right here".
+//
+// A name starting with "-" would be read as an option — for tar that
+// includes "--checkpoint-action=exec=…", so merely compressing somebody
+// else's folder could run a command — and one starting with "@" as a file
+// list (7z, bsdtar). "./" in front keeps either a plain name for every
+// tool.
 func compressTargetName(target, destDir string) string {
 	if target == destDir {
 		return "."
 	}
-	return filepath.Base(target)
+	name := filepath.Base(target)
+	if strings.HasPrefix(name, "-") || strings.HasPrefix(name, "@") {
+		return "./" + name
+	}
+	return name
 }
+
+// compressTargetArgs is every target as format's own compress takes it,
+// shell-quoted. If the archive is being written somewhere inside one of
+// the targets, tar is told to leave it out: it would otherwise read its
+// own growing output and fail with "file changed as we read it" (zip and
+// 7z notice by themselves).
+func compressTargetArgs(format archiveFormat, targets []string, sourceDir, outPath string) []string {
+	var args []string
+	for _, t := range targets {
+		rel, err := filepath.Rel(t, outPath)
+		if format.compressTools[0] == "tar" && err == nil && filepath.IsLocal(rel) {
+			pattern := compressTargetName(t, sourceDir) + "/" + rel
+			args = append(args, shellQuoteArg("--exclude="+tarPatternEscaper.Replace(pattern)))
+		}
+	}
+	for _, t := range targets {
+		args = append(args, shellQuoteArg(compressTargetName(t, sourceDir)))
+	}
+	return args
+}
+
+// tarPatternEscaper keeps a real file name literal in tar's --exclude.
+var tarPatternEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // runCompress is compress.Buttons' own "Compress": refuses an empty
 // name, checks the chosen format's own required tools, then either
@@ -649,10 +709,7 @@ func (r *Root) runCompress() {
 		return
 	}
 
-	names := make([]string, len(r.compress.Targets))
-	for i, t := range r.compress.Targets {
-		names[i] = shellQuoteArg(compressTargetName(t, sourceDir))
-	}
+	names := compressTargetArgs(format, r.compress.Targets, sourceDir, outPath)
 	// outPath, not just outputName: cmd.Dir (set to sourceDir — see
 	// reallyStartCompressJob) has to stay the *source* directory so the
 	// target names above resolve correctly, so the archive's own
@@ -668,6 +725,7 @@ func (r *Root) runCompress() {
 		verb:       "Compressing",
 		label:      filepath.Base(outPath),
 		destDir:    destDir,
+		workDir:    sourceDir,
 	})
 }
 
@@ -696,10 +754,7 @@ func (r *Root) runCompressToRemote(format archiveFormat, outputName, sourceDir s
 		return
 	}
 
-	names := make([]string, len(r.compress.Targets))
-	for i, t := range r.compress.Targets {
-		names[i] = shellQuoteArg(compressTargetName(t, sourceDir))
-	}
+	names := compressTargetArgs(format, r.compress.Targets, sourceDir, tempPath)
 	command := format.compress(shellQuoteArg(tempPath), names)
 
 	r.hideOverlay()
@@ -708,6 +763,7 @@ func (r *Root) runCompressToRemote(format archiveFormat, outputName, sourceDir s
 		errContext: "compress",
 		verb:       "Compressing",
 		label:      outputName,
+		workDir:    sourceDir,
 		onSuccess: func(r *Root) {
 			r.startCompressUpload(tempPath, destPanel, destPath, outputName)
 		},
@@ -845,7 +901,72 @@ func (r *Root) extractCurrentArchive(deleteOriginal bool) {
 	if deleteOriginal {
 		req.deleteOriginal = archivePath
 	}
-	r.startCompressJob(req)
+	r.checkThenExtract(req, archivePath)
+}
+
+// checkThenExtract starts req, but asks first if that would overwrite
+// anything: every extract command here replaces existing files silently.
+// Finding out means listing the archive, which for a compressed tar reads
+// all of it, so that runs as a job of its own ahead of the real one.
+func (r *Root) checkThenExtract(req compressRequest, archivePath string) {
+	var existing []string
+	var listErr error
+	r.startCompressJob(compressRequest{
+		errContext: req.errContext,
+		verb:       "Checking",
+		label:      req.label,
+		goFunc: func(context.Context) error {
+			existing, listErr = existingExtractTargets(archivePath, req.destDir)
+			return nil // a listing that fails is a question below, not a failed job
+		},
+		onSuccess: func(r *Root) {
+			if listErr == nil && len(existing) == 0 {
+				r.startCompressJob(req)
+				return
+			}
+			question := extractOverwriteMessage(req, existing, listErr)
+			if r.confirmPending() {
+				// There is only one such dialog, and the user may be about
+				// to answer what it is asking right now.
+				r.showBackgroundError(fmt.Errorf("%s: not started, another question was still open. %s Start it again to answer", req.errContext, question))
+				return
+			}
+			r.openConfirm(question, "Yes, extract", func() { r.startCompressJob(req) })
+		},
+	})
+}
+
+// existingExtractTargets returns the top-level names in the archive that
+// already exist in destDir.
+func existingExtractTargets(archivePath, destDir string) ([]string, error) {
+	entries, err := archive.List(archivePath)
+	if err != nil {
+		return nil, err
+	}
+	var existing []string
+	seen := make(map[string]bool)
+	for _, e := range entries {
+		name, _, _ := strings.Cut(strings.TrimPrefix(path.Clean("/"+e.Path), "/"), "/")
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if _, err := os.Lstat(filepath.Join(destDir, name)); err == nil {
+			existing = append(existing, name)
+		}
+	}
+	return existing, nil
+}
+
+func extractOverwriteMessage(req compressRequest, existing []string, listErr error) string {
+	switch {
+	case listErr != nil:
+		return fmt.Sprintf("Can't tell whether %s would overwrite files in %s. Extract anyway?", req.label, filepath.Base(req.destDir))
+	case len(existing) == 1:
+		return fmt.Sprintf("%q already exists in %s. Extract and overwrite?", existing[0], filepath.Base(req.destDir))
+	default:
+		return fmt.Sprintf("%d items (%q, …) already exist in %s. Extract and overwrite?", len(existing), existing[0], filepath.Base(req.destDir))
+	}
 }
 
 // extractCurrentArchiveToRemote is extractCurrentArchive's own remote-
@@ -883,17 +1004,30 @@ func (r *Root) extractCurrentArchiveToRemote(format archiveFormat, archivePath s
 // gives.
 func (r *Root) startExtractUpload(tempDir string, destPanel *Panel, archivePath string, deleteOriginal bool) {
 	remote := destPanel.remote
+	var skipped []transferSkip
 	r.startCompressJob(compressRequest{
 		errContext: fmt.Sprintf("extract %s", filepath.Base(archivePath)),
 		verb:       "Uploading",
 		label:      filepath.Base(archivePath),
-		goFunc:     func(context.Context) error { return uploadExtractedTree(tempDir, destPanel) },
+		goFunc: func(context.Context) (err error) {
+			skipped, err = uploadExtractedTree(tempDir, destPanel)
+			return err
+		},
 		onSuccess: func(r *Root) {
 			r.forEachTab(func(p *Panel) {
 				if p.remote == remote && p.path == destPanel.path {
 					r.showError(p.load(p.path))
 				}
 			})
+			if len(skipped) > 0 {
+				// The archive is the only place those links still exist.
+				msg := fmt.Sprintf("extract %s: %d symlink(s) could not be transferred", filepath.Base(archivePath), len(skipped))
+				if deleteOriginal {
+					msg += ", the archive was kept"
+				}
+				r.showError(errors.New(msg))
+				return
+			}
 			if deleteOriginal {
 				r.deleteExtractedArchive(archivePath)
 			}
@@ -914,29 +1048,28 @@ func (r *Root) startExtractUpload(tempDir string, destPanel *Panel, archivePath 
 // actually uploaded, so a name collision partway through never leaves
 // the remote destination half-extracted. tempDir is removed afterward
 // regardless of outcome — its only reason to exist was to get
-// uploaded.
-func uploadExtractedTree(tempDir string, destPanel *Panel) error {
+// uploaded. Returns the symlinks copyTransferItem left out.
+func uploadExtractedTree(tempDir string, destPanel *Panel) (skipped []transferSkip, err error) {
 	defer func() { _ = os.RemoveAll(tempDir) }()
 	local := transferSide{}
 	dest := transferSide{client: destPanel.remote}
 	children, err := local.list(tempDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, child := range children {
 		if dest.exists(dest.join(destPanel.path, child.Name)) {
-			return fmt.Errorf("%s already exists on %s", child.Name, destPanel.remoteConn.Label())
+			return nil, fmt.Errorf("%s already exists on %s", child.Name, destPanel.remoteConn.Label())
 		}
 	}
-	var skipped []transferSkip
 	for _, child := range children {
 		srcPath := local.join(tempDir, child.Name)
 		destPath := dest.join(destPanel.path, child.Name)
 		if _, err := copyTransferItem(local, dest, srcPath, destPath, &skipped); err != nil {
-			return err
+			return skipped, err
 		}
 	}
-	return nil
+	return skipped, nil
 }
 
 // deleteExtractedArchive is extractCurrentArchive's own "delete

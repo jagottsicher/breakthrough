@@ -174,3 +174,41 @@ func TestAPIKeyDialogCancelAfterUnlockRetriesTheModelFetch(t *testing.T) {
 		t.Fatal("cancelling right after an unlock should have retried the model fetch")
 	}
 }
+
+// TestAPIKeyDialogAsksForThePassphraseAgainWhenTheStoreChanged: another
+// instance set up the shared store after this one was unlocked. Leaving
+// the key step open would only ever repeat an error the user can't act on.
+func TestAPIKeyDialogAsksForThePassphraseAgainWhenTheStoreChanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "apikeys.json")
+	open := func() *apikey.Session {
+		s, err := apikey.OpenSession(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Unlock("pw"); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	r := newPlainKeyRoot(t)
+	r.apiKeySession = open()
+	if err := open().Set("openai", "other instance"); err != nil {
+		t.Fatal(err)
+	}
+
+	r.openOptions()
+	r.openAPIKeyDialog("anthropic")
+	r.rebuildAPIKeyDialogFields(apiKeyDialogStepKey)
+	r.apiKeyDialogKeyField.SetText("sk-test")
+	r.runAPIKeyDialogSetKey()
+
+	if r.apiKeyDialogStep == apiKeyDialogStepKey {
+		t.Error("still on the key step, want the passphrase asked for again")
+	}
+	if !r.apiKeyDialogPassphraseField.HasFocus() {
+		t.Error("the passphrase field does not have the focus")
+	}
+	if r.activePage == optionsPage {
+		t.Error("the dialog closed although nothing was stored")
+	}
+}

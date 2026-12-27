@@ -359,7 +359,7 @@ func (r *Root) renderSessionsRow(row int, s multiplex.Session) {
 				SetSelectable(selectable).
 				SetClickedFunc(r.clickSessionsCell(row, col)))
 	}
-	cell(sessionsColName, s.Name, r.theme.Text, true)
+	cell(sessionsColName, tview.Escape(s.Name), r.theme.Text, true)
 	cell(sessionsColBackend, string(s.Backend), sessionsBackendColor(s.Backend), false)
 	cell(sessionsColStatus, sessionsStatusGlyph(s.Status), sessionsStatusColor(s.Status, r.theme), false)
 

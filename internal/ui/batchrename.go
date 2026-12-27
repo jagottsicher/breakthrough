@@ -234,7 +234,7 @@ func (r *Root) newBatchRenameButtons() *tview.Flex {
 		b.SetSelectedFunc(spec.action)
 		b.SetInputCapture(chainKeyCaptures(r.captureBatchRenameKey, spaceAlsoActivates(spec.action)))
 		*spec.button = b
-		row.AddItem(b, 0, 1, false)
+		row.AddItem(b, 0, tview.TaggedStringWidth(spec.label), false) // by label length, see renderOptionsButtons
 	}
 	return row
 }
@@ -641,7 +641,7 @@ func (r *Root) batchRenameFieldDisplay(f batchRenameField) string {
 			}
 		}
 	}
-	return value
+	return tview.Escape(value) // "[a-z]" is an ordinary thing to type here
 }
 
 // activateBatchRenameFieldRow is Enter, Space, or a click on a field:
@@ -793,9 +793,9 @@ func (r *Root) renderBatchRenamePreview() {
 		}
 
 		r.batch.PreviewTable.SetCell(row, 0, tview.NewTableCell(checkboxText(!r.batch.Excluded[path])).SetTextColor(color).SetReference(path))
-		r.batch.PreviewTable.SetCell(row, 1, tview.NewTableCell(name).SetTextColor(color))
-		r.batch.PreviewTable.SetCell(row, 2, tview.NewTableCell(newName).SetTextColor(color))
-		r.batch.PreviewTable.SetCell(row, 3, tview.NewTableCell(note).SetTextColor(color))
+		r.batch.PreviewTable.SetCell(row, 1, tview.NewTableCell(tview.Escape(name)).SetTextColor(color))
+		r.batch.PreviewTable.SetCell(row, 2, tview.NewTableCell(tview.Escape(newName)).SetTextColor(color))
+		r.batch.PreviewTable.SetCell(row, 3, tview.NewTableCell(tview.Escape(note)).SetTextColor(color))
 	}
 
 	if len(targets) == 0 {
@@ -1009,7 +1009,7 @@ func (r *Root) confirmApplyBatchRename() {
 			r.batch.Undo = applied
 			if err != nil {
 				r.activity.Logger.Error(activitylog.CategoryTextOps, fmt.Sprintf("batch rename: %d of %d files renamed, then: %v", len(applied), len(result.Changes), err))
-				r.showError(fmt.Errorf("batch rename: %d of %d files renamed, then: %w", len(applied), len(result.Changes), err))
+				r.reloadPanel(fmt.Errorf("batch rename: %d of %d files renamed, then: %w", len(applied), len(result.Changes), err))
 				return
 			}
 			r.activity.Logger.Action(activitylog.CategoryTextOps, fmt.Sprintf("batch renamed %d file(s)", len(applied)))

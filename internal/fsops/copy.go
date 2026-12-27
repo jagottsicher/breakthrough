@@ -104,6 +104,10 @@ type CopyOptions struct {
 	// immediate src/dst pair (like every other recursive call already
 	// does) isn't enough to answer that on its own.
 	rootSrc, rootDst string
+	// followed is every directory currently being descended into, only
+	// kept with FollowSymlinks: meeting one of them again means a link
+	// points back up at its own parent, which would recurse forever.
+	followed []os.FileInfo
 	// OnFile, if non-nil, is called with a real file or symlink's own
 	// path just before that one starts being copied — for a directory,
 	// once per entry found underneath it, recursively, in
@@ -166,12 +170,13 @@ type CopyOptions struct {
 // be overwritten at all (see OverwriteMode's own doc comment on the two
 // choices) — meaningless, and ignored, for anything else. Its
 // ReplaceEntirely case is handled once, right here, before any
-// recursion starts: os.RemoveAll on dst, then the same MergeInto-style
-// walk below proceeds into what's now empty space, so nothing in
-// copyDir/copyFile themselves needs to know which mode is in effect —
-// there's nothing left at any nested path for them to collide with
-// either way once the top-level directory is already gone.
-func Copy(src, dst string, opts CopyOptions) error {
+// recursion starts: dst is moved aside (see setAside), then the same
+// MergeInto-style walk below proceeds into what's now empty space, so
+// nothing in copyDir/copyFile themselves needs to know which mode is in
+// effect — there's nothing left at any nested path for them to collide
+// with either way. The old dst is only deleted once the copy succeeded,
+// and put back if it didn't.
+func Copy(src, dst string, opts CopyOptions) (err error) {
 	if Overlaps(src, dst) {
 		return fmt.Errorf("fsops: %s and %s are the same, or one is inside the other — refusing to copy", src, dst)
 	}
@@ -202,10 +207,19 @@ func Copy(src, dst string, opts CopyOptions) error {
 		if err := refuseExisting(dst); err != nil {
 			return err
 		}
-	} else if opts.Mode == ReplaceEntirely && fi.IsDir() {
-		if err := os.RemoveAll(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+	} else if opts.Mode == ReplaceEntirely && copiesDirectory(src, fi, opts) {
+		realSrc := src
+		if opts.FollowSymlinks {
+			realSrc = resolveExistingAncestor(src)
+		}
+		if err := refuseReplacingOwnParent(realSrc, dst); err != nil {
 			return err
 		}
+		finish, asideErr := setAside(dst)
+		if asideErr != nil {
+			return asideErr
+		}
+		defer func() { err = finish(err) }()
 	}
 
 	switch {
@@ -216,6 +230,88 @@ func Copy(src, dst string, opts CopyOptions) error {
 	default:
 		return copyFile(src, dst, fi.Mode(), opts)
 	}
+}
+
+// copiesDirectory reports whether copying src produces a directory: src
+// is one, or is a link to one that opts says to follow.
+func copiesDirectory(src string, fi os.FileInfo, opts CopyOptions) bool {
+	if opts.FollowSymlinks && fi.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Stat(src)
+		return err == nil && target.IsDir()
+	}
+	return fi.IsDir()
+}
+
+// refuseReplacingOwnParent errors if removing dst would remove src along
+// with it: "project/project" pasted one level up replaces the very
+// directory it is in. Overlaps can't cover this, since the same pair is
+// fine for a merge. SameFile catches one directory under two names, which
+// no path comparison can see (a bind mount, a case-insensitive disk).
+func refuseReplacingOwnParent(src, dst string) error {
+	same := false
+	if srcInfo, err := os.Stat(src); err == nil {
+		if dstInfo, err := os.Lstat(dst); err == nil {
+			same = os.SameFile(srcInfo, dstInfo)
+		}
+	}
+	if same || Overlaps(dst, src) {
+		return fmt.Errorf("fsops: replacing %s would delete %s, which is inside it — refusing", dst, src)
+	}
+	return nil
+}
+
+// setAside renames an existing dst to a temporary name next to it, so it
+// can be replaced without being gone if that fails halfway. The returned
+// finish must be called with the operation's own result, and returns the
+// final one: on success the old dst is deleted, on failure whatever was
+// written so far is, and the old one is put back.
+func setAside(dst string) (finish func(error) error, err error) {
+	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
+		return func(result error) error { return result }, nil
+	} else if err != nil {
+		return nil, err
+	}
+	old, err := freeTempName(filepath.Dir(dst))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(dst, old); err != nil {
+		return nil, err
+	}
+	return func(result error) error {
+		if result == nil {
+			if err := os.RemoveAll(old); err != nil {
+				return fmt.Errorf("fsops: %s was replaced, but its old version could not be deleted completely, see %s: %w", dst, old, err)
+			}
+			return nil
+		}
+		err := os.RemoveAll(dst)
+		if err == nil {
+			err = os.Rename(old, dst)
+		}
+		if err != nil {
+			return fmt.Errorf("%w (the old version of %s is now at %s: %w)", result, dst, old, err)
+		}
+		return result
+	}, nil
+}
+
+// freeTempName returns an unused name in dir. Never derived from the name
+// of the file involved, which may already be as long as names can get.
+func freeTempName(dir string) (string, error) {
+	for range 100 {
+		id, err := randomTrashID()
+		if err != nil {
+			return "", err
+		}
+		name := filepath.Join(dir, ".breakthrough-"+id+".tmp")
+		if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
+			return name, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("fsops: could not find a free temporary name in %s", dir)
 }
 
 // refuseExisting errors if dst already exists (as anything — file,
@@ -263,10 +359,31 @@ func refuseExisting(dst string) error {
 // trailing slashes, "." components, or which one is given relative —
 // only somewhere strictly outside src's own tree ever needs to walk
 // back "up" out of it first, so that's the one shape excluded here:
-// "." (dst is src) and anything not starting with ".." (dst is a
-// descendant) both count as overlapping; anything starting with ".."
-// (dst is elsewhere, including src's own parent) does not.
+// "." (dst is src) and anything not going through ".." (dst is a
+// descendant) both count as overlapping; anything that does (dst is
+// elsewhere, including src's own parent) does not.
+//
+// Compared twice: as written, and with any symlink on the way to either
+// path resolved, since "link/f" and "real/f" are the same file if link
+// points at real. The last component itself is never resolved — replacing
+// a link is not the same as replacing what it points at.
 func Overlaps(src, dst string) bool {
+	return within(src, dst) || within(resolveParent(src), resolveParent(dst))
+}
+
+// resolveParent returns path as an absolute path with every symlink
+// resolved except path's own last component.
+func resolveParent(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(resolveExistingAncestor(filepath.Dir(abs)), filepath.Base(abs))
+}
+
+// within reports whether dst is src itself or below it, going by the
+// paths alone — see Overlaps.
+func within(src, dst string) bool {
 	absSrc, err := filepath.Abs(src)
 	if err != nil {
 		return false // can't resolve either — let the real operation surface whatever's actually wrong with the path instead
@@ -279,7 +396,7 @@ func Overlaps(src, dst string) bool {
 	if err != nil {
 		return false
 	}
-	return !strings.HasPrefix(rel, "..")
+	return rel != ".." && !strings.HasPrefix(rel, "../") // not just "..": "..name" is an ordinary name
 }
 
 // stableSymlinkTarget answers CopyOptions.StableSymlinks' own question
@@ -297,8 +414,8 @@ func Overlaps(src, dst string) bool {
 // target is resolved against src's own directory first if it's
 // relative — a symlink's own target is always relative to the link's
 // own location, never the current working directory — then compared
-// against rootSrc via the same Overlaps this package's own overlap
-// checks elsewhere already use. Only ever chases that one step: a
+// against rootSrc by path alone (see within), the way the link itself is
+// written. Only ever chases that one step: a
 // target that is itself a further symlink is a separate entry copyDir
 // will reach (and potentially rewrite) on its own turn, not something
 // this needs to resolve itself.
@@ -315,7 +432,7 @@ func stableSymlinkTarget(src, dst, target, rootSrc, rootDst string) (rewritten s
 	}
 	absTarget = filepath.Clean(absTarget)
 
-	if !Overlaps(rootSrc, absTarget) {
+	if !within(rootSrc, absTarget) {
 		return "", false
 	}
 	rel, err := filepath.Rel(rootSrc, absTarget)
@@ -451,14 +568,22 @@ func preserveMetadata(srcInfo os.FileInfo, dst string) {
 	if srcInfo.Mode()&os.ModeSymlink != 0 {
 		return
 	}
-	_ = os.Chmod(dst, srcInfo.Mode().Perm())
+	mode := srcInfo.Mode().Perm()
+	if srcInfo.IsDir() {
+		// Setgid and sticky are what make a shared directory work. Setuid
+		// and setgid on a file stay dropped: they grant the rights of an
+		// owner this copy may well not have.
+		mode |= srcInfo.Mode() & (os.ModeSetgid | os.ModeSticky)
+	}
+	_ = os.Chmod(dst, mode)
 	_ = os.Chtimes(dst, srcInfo.ModTime(), srcInfo.ModTime())
 }
 
 // copyFile copies one regular file's content and permission bits. If dst
 // already exists (only reached with opts.Force — the caller already
-// checked otherwise), it's removed first so the copy starts clean rather
-// than potentially leaving stale bytes behind a shorter new file.
+// checked otherwise), the copy is written next to it and only takes its
+// place once complete: an unreadable source, a full disk or a cancelled
+// copy leaves the old file as it was.
 // Preserves the source's own permissions (exactly, bypassing umask),
 // best-effort ownership, and modification time once its content is
 // fully written — see preserveMetadata's own doc comment for the full
@@ -467,10 +592,8 @@ func copyFile(src, dst string, mode os.FileMode, opts CopyOptions) error {
 	if opts.OnFile != nil {
 		opts.OnFile(src)
 	}
-	if opts.Force {
-		if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if !mode.IsRegular() {
+		return copySpecial(src, dst, mode, opts)
 	}
 
 	in, err := os.Open(src)
@@ -479,10 +602,33 @@ func copyFile(src, dst string, mode os.FileMode, opts CopyOptions) error {
 	}
 	defer func() { _ = in.Close() }() // read-only; nothing to do if this fails
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
+	target := dst
+	if opts.Force {
+		if existing, err := os.Lstat(dst); err == nil {
+			if existing.IsDir() {
+				// Only ever succeeds for an empty one.
+				if err := os.Remove(dst); err != nil {
+					return err
+				}
+			} else if target, err = freeTempName(filepath.Dir(dst)); err != nil {
+				return err
+			}
+		}
+	}
+
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
 	if err != nil {
 		return err
 	}
+	// target was created by this very call, so a failure from here on can
+	// only leave an incomplete file: never something to keep, and easily
+	// mistaken for a complete one.
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.Remove(target)
+		}
+	}()
 	// The explicit Close below is what actually reports a write/flush
 	// failure; this deferred one is only a safety net for the error paths
 	// above it, so its own result is deliberately discarded rather than
@@ -494,17 +640,6 @@ func copyFile(src, dst string, mode os.FileMode, opts CopyOptions) error {
 		reader = &countingReader{r: in, ctx: opts.Ctx, onRead: opts.OnBytes}
 	}
 	if _, err := io.Copy(out, reader); err != nil {
-		if opts.Ctx != nil && opts.Ctx.Err() != nil {
-			// A deliberate stop, not a genuine I/O failure — dst was just
-			// created (O_EXCL above), so it can only ever hold this one
-			// incomplete write; removing it leaves no partial file for a
-			// caller to trip over on retry, unlike a real failure (disk
-			// full, permission denied, ...), where leaving whatever
-			// landed so far is the existing, unrelated behavior this
-			// deliberately doesn't touch.
-			_ = out.Close()
-			_ = os.Remove(dst)
-		}
 		return err
 	}
 	if err := out.Close(); err != nil {
@@ -520,6 +655,38 @@ func copyFile(src, dst string, mode os.FileMode, opts CopyOptions) error {
 	// this point, say) leaves dst's content correct but its metadata as
 	// whatever creating it just produced — worth finishing the copy over,
 	// not worth failing it over.
+	if !opts.SkipAttributes {
+		if srcInfo, err := os.Lstat(src); err == nil {
+			preserveMetadata(srcInfo, target)
+		}
+	}
+	if target != dst {
+		if err := os.Rename(target, dst); err != nil {
+			return err
+		}
+	}
+	complete = true
+	return nil
+}
+
+// copySpecial handles whatever is neither a regular file, a directory nor
+// a symlink. A named pipe is recreated, like cp -r does; opening it to
+// read its "content" would wait forever for someone to write to it.
+// Sockets and devices are refused: a socket means nothing without the
+// process behind it, and a device's content may be a whole disk, or
+// endless.
+func copySpecial(src, dst string, mode os.FileMode, opts CopyOptions) error {
+	if mode&os.ModeNamedPipe == 0 {
+		return fmt.Errorf("fsops: %s is a socket or device, which can't be copied", src)
+	}
+	if opts.Force {
+		if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := syscall.Mkfifo(dst, uint32(mode.Perm())); err != nil {
+		return &os.PathError{Op: "mkfifo", Path: dst, Err: err}
+	}
 	if !opts.SkipAttributes {
 		if srcInfo, err := os.Lstat(src); err == nil {
 			preserveMetadata(srcInfo, dst)
@@ -545,10 +712,37 @@ func copyFile(src, dst string, mode os.FileMode, opts CopyOptions) error {
 // directory's own modification time again, so setting it any earlier
 // would just be overwritten by the very act of populating it.
 func copyDir(src, dst string, mode os.FileMode, opts CopyOptions) error {
-	_, statErr := os.Lstat(dst)
+	dstInfo, statErr := os.Lstat(dst)
 	dstAlreadyExisted := statErr == nil
 
-	if err := os.MkdirAll(dst, mode.Perm()); err != nil {
+	if dstAlreadyExisted && dstInfo.Mode()&os.ModeSymlink != 0 {
+		// Merging into a link writes wherever it points. If that is the
+		// tree being copied, files would be overwritten with themselves,
+		// and a move would then delete the only copy.
+		target := resolveExistingAncestor(dst)
+		root := resolveExistingAncestor(opts.rootSrc)
+		if within(root, target) || within(target, root) {
+			return fmt.Errorf("fsops: %s is a link into %s, which is being copied — refusing to copy", dst, opts.rootSrc)
+		}
+	}
+
+	if opts.FollowSymlinks {
+		srcInfo, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		for _, parent := range opts.followed {
+			if os.SameFile(parent, srcInfo) {
+				return fmt.Errorf("fsops: %s is a link to a directory it is inside of — can't follow it", src)
+			}
+		}
+		opts.followed = append(opts.followed, srcInfo)
+	}
+
+	// Owner access is needed to fill the directory, even if src doesn't
+	// grant it (a read-only directory, say); taken away again at the end.
+	const ownerAccess = 0o700
+	if err := os.MkdirAll(dst, mode.Perm()|ownerAccess); err != nil {
 		return err
 	}
 
@@ -590,9 +784,16 @@ func copyDir(src, dst string, mode os.FileMode, opts CopyOptions) error {
 		}
 	}
 
-	if !dstAlreadyExisted && !opts.SkipAttributes {
+	if dstAlreadyExisted {
+		return nil
+	}
+	if !opts.SkipAttributes {
 		if srcInfo, err := os.Lstat(src); err == nil {
 			preserveMetadata(srcInfo, dst)
+		}
+	} else if extra := ownerAccess &^ mode.Perm(); extra != 0 {
+		if created, err := os.Stat(dst); err == nil {
+			_ = os.Chmod(dst, created.Mode()&^extra)
 		}
 	}
 	return nil

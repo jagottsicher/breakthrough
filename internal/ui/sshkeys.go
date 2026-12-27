@@ -298,7 +298,7 @@ func (r *Root) renderSSHKeysRow(row int, kp sshkeys.KeyPair) {
 				SetTextColor(color).SetSelectable(true))
 	}
 
-	cell(sshKeysColName, kp.Name, r.theme.Text)
+	cell(sshKeysColName, tview.Escape(kp.Name), r.theme.Text)
 	cell(sshKeysColType, sshKeysTypeLabel(kp), r.theme.Text)
 
 	if !kp.HasPrivate {
@@ -322,7 +322,7 @@ func (r *Root) renderSSHKeysRow(row int, kp sshkeys.KeyPair) {
 
 	cell(sshKeysColAgent, sshKeysAgentGlyph(kp, r.ssh.KeysAgent), sshKeysAgentColor(kp, r.ssh.KeysAgent, r.theme))
 	cell(sshKeysColFingerprint, kp.Fingerprint, r.theme.Text)
-	cell(sshKeysColComment, kp.Comment, r.theme.PlaceholderText)
+	cell(sshKeysColComment, tview.Escape(kp.Comment), r.theme.PlaceholderText)
 	cell(sshKeysColNote, sshKeysNote(kp), r.theme.WarningText)
 }
 

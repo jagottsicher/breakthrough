@@ -19,7 +19,7 @@ import (
 // present (this app already depends on a real POSIX environment for
 // far more basic things, e.g. the bash line itself), but this project
 // also targets environments where a given tool genuinely might not be
-// installed (zgrep/zipgrep especially), so tests exercising those
+// installed (bzip2/xz especially), so tests exercising those
 // still check rather than assume.
 func requireTool(t *testing.T, name string) {
 	t.Helper()
@@ -248,15 +248,8 @@ func TestRunContentSearchGrep(t *testing.T) {
 }
 
 // TestRunContentSearchGrepAppliesIgnoreDirs pins a real user report: a
-// plain content search (no Filename term at all — nothing for
-// listThenGrep to narrow the file list with first, so this is the one
-// path that ever hands req.IgnoreDirs to GrepArgs directly — see its
-// own doc comment) used to walk right through an ignored subdirectory
-// as if IgnoreDirs had never been set, since nothing here ever passed
-// it to grep. A real subprocess invocation, not just an args-building
-// check (see TestGrepArgsIgnoreDirsAddsExcludeDirFlags for that) —
-// proving --exclude-dir actually does what its own name says on a
-// real grep, not just that this app asked for it.
+// plain content search (no Filename term at all) used to walk right
+// through an ignored subdirectory as if IgnoreDirs had never been set.
 func TestRunContentSearchGrepAppliesIgnoreDirs(t *testing.T) {
 	requireTool(t, "grep")
 	dir := t.TempDir()
@@ -367,7 +360,7 @@ func TestRunContentSearchWithoutNamePatternSearchesEverything(t *testing.T) {
 
 func TestRunContentSearchGzip(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zgrep")
+	requireTool(t, "gzip")
 	dir := t.TempDir()
 
 	gz, err := os.Create(filepath.Join(dir, "app.log.gz"))
@@ -397,7 +390,6 @@ func TestRunContentSearchGzip(t *testing.T) {
 
 func TestRunContentSearchZip(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zipgrep")
 	dir := t.TempDir()
 
 	zf, err := os.Create(filepath.Join(dir, "docs.zip"))
@@ -529,7 +521,7 @@ func TestUnderIgnoredDir(t *testing.T) {
 // TestFilenameCommandDispatchesOnEngine pins filenameCommand's own
 // central decision, now that it takes explicit pattern/mode/
 // caseSensitive parameters instead of reading them off a Request
-// directly (see its own doc comment on why: listThenGrep needs to call
+// directly (see its own doc comment on why: listRegularFiles needs to call
 // it for a name-*narrowing* pattern, never the Request's own Pattern/
 // Mode, which for a content search means something else entirely) —
 // engine alone decides "find" vs "locate", and each carries its own
@@ -592,7 +584,7 @@ func TestDirectoryProgressArgsIgnoreDirsAddsPruneClause(t *testing.T) {
 	got := directoryProgressArgs("/home/jens", []string{".git", "node_modules"}, false, false)
 	want := []string{
 		"/home/jens",
-		"(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
+		"-mindepth", "1", "(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o",
 		"-type", "d", "-print0",
 	}
 	if !reflect.DeepEqual(got, want) {

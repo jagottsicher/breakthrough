@@ -477,3 +477,21 @@ func TestActivityLogHintRButtonClickReloadsTheLog(t *testing.T) {
 		t.Errorf("table has %d rows after clicking r, want %d (header + 3 entries) — the click should have reloaded", got, want)
 	}
 }
+
+// TestActivityLogShowsBracketsLiterally: "[red]" in a file name is part of
+// the name, not a color tag.
+func TestActivityLogShowsBracketsLiterally(t *testing.T) {
+	systemDir := isolateActivityLogPaths(t)
+	const message = "copied photo[red].jpg"
+	entry := activityLogFixture()[0]
+	entry.Message = message
+	writeActivityLogLines(t, systemDir, entry)
+	r, err := NewRoot(tview.NewApplication(), t.TempDir())
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	r.openActivityLog()
+	if got, want := r.activity.Table.GetCell(1, activityLogColMessage).Text, tview.Escape(message); got != want {
+		t.Errorf("Message cell = %q, want %q", got, want)
+	}
+}

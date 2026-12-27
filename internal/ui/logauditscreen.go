@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -218,7 +220,7 @@ type logAuditState struct {
 	// than folded into it: that field already means "could not be
 	// read", and merging a deliberate, user-chosen exclusion into the
 	// same count would hide a genuine failure happening alongside it —
-	// CLAUDE.md's "keine stillen Fehler" rule, read the other way.
+	// this project's own "keine stillen Fehler" rule, read the other way.
 	// recomputeLogAuditCombined copies this straight into top-level
 	// Excluded; there is no CurrentExcluded counterpart since Files[0]
 	// (the current, unrotated file) is never Compressed.
@@ -776,7 +778,7 @@ func (r *Root) renderLogAuditSelection() {
 		row := i + 1 + offset
 		click := r.clickLogAuditSelectionCell(row)
 		r.log.Table.SetCell(row, logAuditSelName,
-			tview.NewTableCell(g.Base).SetTextColor(r.theme.Text).SetSelectable(true).SetClickedFunc(click))
+			tview.NewTableCell(tview.Escape(g.Base)).SetTextColor(r.theme.Text).SetSelectable(true).SetClickedFunc(click))
 		// Text, not MutedTextColor — per the user's own explicit report:
 		// Name already uses Text (white), and Info/Size/Modified looked
 		// inconsistently dimmer next to it for no real reason (none of
@@ -870,7 +872,7 @@ func logAuditTimeText(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format("2006-01-02 15:04:05")
+	return t.Local().Format("2006-01-02 15:04:05") // one listing can mix entries recorded in different zones
 }
 
 // logAuditLevelColor mirrors activityLogLevelColor's own "stop sign"
@@ -1088,10 +1090,9 @@ func logAuditHighlight(text string, lowerTerms []string, bg tcell.Color) string 
 		return tview.Escape(text)
 	}
 
-	lower := strings.ToLower(text)
 	var b strings.Builder
 	rest := text
-	restLower := lower
+	restLower := lowerSameLength(text)
 	for {
 		bestIdx, bestLen := -1, 0
 		for _, lt := range lowerTerms {
@@ -1114,6 +1115,31 @@ func logAuditHighlight(text string, lowerTerms []string, bg tcell.Color) string 
 		restLower = restLower[bestIdx+bestLen:]
 	}
 	return b.String()
+}
+
+// lowerSameLength lower-cases s without ever moving a byte, so an index
+// into the result is also one into s. strings.ToLower doesn't promise
+// that: it turns each invalid byte (Latin-1 text in a log, say) into a
+// three-byte replacement character, and a few letters have a lower case
+// of a different length. Those are left as they are — at worst a match
+// in them isn't highlighted.
+func lowerSameLength(s string) string {
+	b := []byte(s)
+	for i := 0; i < len(b); {
+		if b[i] < utf8.RuneSelf {
+			if 'A' <= b[i] && b[i] <= 'Z' {
+				b[i] += 'a' - 'A'
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRune(b[i:])
+		if lower := unicode.ToLower(r); utf8.RuneLen(lower) == size {
+			utf8.EncodeRune(b[i:], lower)
+		}
+		i += size
+	}
+	return string(b)
 }
 
 // logAuditFilterFields lists the Keyword/Time/Level fields together,

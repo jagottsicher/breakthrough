@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// realTmuxListTranscript is a real `tmux list-sessions -F ...`
-// transcript (tmux 3.7c), captured directly against two real sessions,
-// one of them attached.
-const realTmuxListTranscript = "bt-test-a\t0\nbt-test-b\t1\n"
+// realTmuxListTranscript has the shape a real `tmux list-sessions -F
+// tmuxListFormat` prints (checked against tmux 3.5a, in a UTF-8 locale and
+// under LC_ALL=C): two sessions, one of them attached.
+const realTmuxListTranscript = "0 bt-test-a\n1 bt-test-b\n"
 
 func TestParseTmuxListParsesARealTranscript(t *testing.T) {
 	got := parseTmuxList(realTmuxListTranscript)
@@ -36,7 +36,7 @@ func TestParseTmuxListOnEmptyTextReturnsNil(t *testing.T) {
 
 func TestTmuxAttachCommandUsesDashDDashT(t *testing.T) {
 	got := tmuxAttachCommand(Session{Name: "foo", Backend: BackendTmux})
-	want := []string{"tmux", "attach", "-d", "-t", "foo"}
+	want := []string{"tmux", "attach", "-d", "-t", "=foo"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tmuxAttachCommand() = %v, want %v", got, want)
 	}
@@ -44,7 +44,7 @@ func TestTmuxAttachCommandUsesDashDDashT(t *testing.T) {
 
 func TestTmuxCloseCommandUsesKillSession(t *testing.T) {
 	got := tmuxCloseCommand(Session{Name: "foo", Backend: BackendTmux})
-	want := []string{"tmux", "kill-session", "-t", "foo"}
+	want := []string{"tmux", "kill-session", "-t", "=foo"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tmuxCloseCommand() = %v, want %v", got, want)
 	}
@@ -61,5 +61,13 @@ func TestListTmuxSessionsReadsThroughRunTmuxList(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("len(got) = %d, want 2", len(got))
+	}
+}
+
+func TestParseTmuxListHandlesSpacesAndSeveralClients(t *testing.T) {
+	got := parseTmuxList("2 my session\n")
+	want := []Session{{Name: "my session", Backend: BackendTmux, Status: StatusAttached}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseTmuxList() = %+v, want %+v", got, want)
 	}
 }

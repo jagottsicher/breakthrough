@@ -503,3 +503,23 @@ func TestNewActivityLoggerSkipsTheFallbackNoticeWhenHidden(t *testing.T) {
 		t.Errorf("logger.Close() = %v, want the fallback Writer to have opened cleanly", err)
 	}
 }
+
+func TestNewActivityLoggerCoversEveryCategory(t *testing.T) {
+	r := newTestRootForConnect(t)
+	isolateActivityLogPaths(t)
+	r.settings.LogLevel = "actions"
+	logger, _, _ := r.newActivityLogger()
+	for _, c := range activitylog.Categories() {
+		logger.Action(c, "entry for "+string(c))
+	}
+	_ = logger.Close()
+	data, err := os.ReadFile(filepath.Join(activitylog.SystemLogDir, "breakthrough.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range activitylog.Categories() {
+		if !strings.Contains(string(data), "entry for "+string(c)) {
+			t.Errorf("nothing was logged for category %q", c)
+		}
+	}
+}

@@ -1,7 +1,10 @@
 package mounts
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -171,5 +174,49 @@ func TestReadRealSystem(t *testing.T) {
 	}
 	if !found {
 		t.Error("Read should always include the real filesystem root \"/\"")
+	}
+}
+
+// fakeFindmnt puts a findmnt of its own first on $PATH: a normal answer
+// for the live table, and fstabScript for "--fstab".
+func fakeFindmnt(t *testing.T, fstabScript string) {
+	t.Helper()
+	requireCommand(t, "sh")
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+*--fstab*) ` + fstabScript + ` ;;
+*) echo '{"filesystems":[{"target":"/","source":"/dev/sda1","fstype":"ext4","options":"rw"}]}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "findmnt"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// TestReadToleratesAnEmptyFstab covers containers and WSL, whose
+// /etc/fstab has no entries: findmnt then prints nothing at all and exits
+// 1, which must not hide the live mounts.
+func TestReadToleratesAnEmptyFstab(t *testing.T) {
+	fakeFindmnt(t, "exit 1")
+
+	entries, err := Read()
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Target != "/" || entries[0].Persistent {
+		t.Errorf("Read() = %+v, want just a non-persistent \"/\"", entries)
+	}
+}
+
+// TestReadReportsARealFindmntFailure is the other half: an exit status
+// that comes with an explanation is still an error, and says why.
+func TestReadReportsARealFindmntFailure(t *testing.T) {
+	fakeFindmnt(t, "echo 'findmnt: broken table' >&2; exit 1")
+
+	_, err := Read()
+	if err == nil || !strings.Contains(err.Error(), "broken table") {
+		t.Errorf("Read() error = %v, want findmnt's own message", err)
 	}
 }

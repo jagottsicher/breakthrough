@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,16 +155,21 @@ func List(archivePath string) ([]Entry, error) {
 	if !ok {
 		return nil, &UnsupportedFormatError{Path: archivePath}
 	}
+	var entries []Entry
+	var err error
 	switch kind {
 	case KindZip:
-		return listZip(archivePath)
+		entries, err = listZip(archivePath)
 	case KindSevenZip:
-		return listSevenZip(archivePath)
+		entries, err = listSevenZip(archivePath)
 	case KindRar:
-		return listRar(archivePath)
+		entries, err = listRar(archivePath)
 	default:
-		return listTar(archivePath)
+		entries, err = listTar(archivePath)
 	}
+	// An archive made with `tar -C dir .` holds a "./" member: the root
+	// being browsed itself, not something inside it.
+	return slices.DeleteFunc(entries, func(e Entry) bool { return e.Path == "." }), err
 }
 
 // UnsupportedFormatError reports that Path's own extension isn't one
@@ -214,6 +220,8 @@ func listTar(archivePath string) ([]Entry, error) {
 	defer closeAll()
 
 	var entries []Entry
+	sizes := make(map[string]int64)  // of every regular file, by path
+	links := make(map[string]string) // hard link path -> its target
 	tr := tar.NewReader(f)
 	for {
 		hdr, err := tr.Next()
@@ -223,18 +231,60 @@ func listTar(archivePath string) ([]Entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
+		entryPath := tarMemberPath(hdr.Name)
+		switch {
+		case hdr.Typeflag == tar.TypeDir:
+		case isTarFile(hdr):
+			sizes[entryPath] = hdr.Size
+		case hdr.Typeflag == tar.TypeLink:
+			links[entryPath] = tarMemberPath(hdr.Linkname)
+		default:
 			continue // skip symlinks/devices/etc. — nothing this browsable, read-only view can do with one anyway
 		}
 		entries = append(entries, Entry{
-			Path:    path.Clean(strings.TrimSuffix(hdr.Name, "/")),
+			Path:    entryPath,
 			Size:    hdr.Size,
 			Mode:    hdr.FileInfo().Mode(),
 			ModTime: hdr.ModTime,
 			IsDir:   hdr.Typeflag == tar.TypeDir,
 		})
 	}
+	for i, e := range entries {
+		if _, isLink := links[e.Path]; isLink {
+			entries[i].Size = sizes[tarLinkTarget(links, e.Path)] // a link's own header has no size
+		}
+	}
 	return entries, nil
+}
+
+// tarMemberPath is a tar header's name (or link name) as an Entry.Path.
+func tarMemberPath(name string) string {
+	return path.Clean(strings.TrimSuffix(name, "/"))
+}
+
+// isTarFile reports whether hdr is an ordinary file with content of its
+// own. GNU tar -S gives a file with holes a type of its own;
+// archive/tar already fills those in when reading it.
+func isTarFile(hdr *tar.Header) bool {
+	switch hdr.Typeflag {
+	case tar.TypeReg, tar.TypeCont, tar.TypeGNUSparse:
+		return true
+	}
+	return false
+}
+
+// tarLinkTarget follows links (hard link path -> target) from name to
+// the member that actually carries the content. Links that only lead
+// back to each other end at one of them, which carries none.
+func tarLinkTarget(links map[string]string, name string) string {
+	for range links {
+		target, isLink := links[name]
+		if !isLink {
+			break
+		}
+		name = target
+	}
+	return name
 }
 
 // openTarStream opens archivePath and wraps it in whichever
@@ -309,7 +359,7 @@ func listSevenZip(archivePath string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.Command(bin, "l", "-ba", "-slt", archivePath).Output()
+	out, err := exec.Command(bin, "l", "-ba", "-slt", "--", archivePath).Output()
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +426,7 @@ func sevenZipEntryFrom(fields map[string]string) Entry {
 // its own, so flush's own guard drops it) — verified directly against
 // real `unrar lt` output, not assumed from documentation alone.
 func listRar(archivePath string) ([]Entry, error) {
-	out, err := exec.Command("unrar", "lt", archivePath).Output()
+	out, err := exec.Command("unrar", "lt", "--", archivePath).Output()
 	if err != nil {
 		return nil, err
 	}

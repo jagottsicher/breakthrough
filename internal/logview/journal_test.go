@@ -2,6 +2,8 @@ package logview
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -97,7 +99,7 @@ func TestJournalMessageFieldMissingReturnsEmpty(t *testing.T) {
 // TestReadJournalReturnsRecentEntries is an integration test against
 // the real journalctl binary — skipped, not failed, wherever it's
 // unavailable or unusable (a sandbox with no systemd journal at all),
-// per CLAUDE.md's own "document platform/sandbox limits, don't present
+// per this project's own "document platform/sandbox limits, don't present
 // them as a code bug" rule.
 func TestReadJournalReturnsRecentEntries(t *testing.T) {
 	requireJournalctl(t)
@@ -122,5 +124,33 @@ func TestReadJournalDefaultsLinesWhenNonPositive(t *testing.T) {
 	// isn't something this sandbox can assert on.
 	if _, err := ReadJournal(context.Background(), JournalOptions{Lines: 0}); err != nil {
 		t.Skipf("journalctl present but unusable in this sandbox: %v", err)
+	}
+}
+
+// TestReadJournalSurvivesHugeRecord: a record beyond the line limit used
+// to stop the reading, leaving journalctl blocked on a full pipe and
+// Wait waiting for it forever.
+func TestReadJournalSurvivesHugeRecord(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+echo '{"__REALTIME_TIMESTAMP":"1782900000000000","PRIORITY":"6","MESSAGE":"first"}'
+printf '{"MESSAGE":"'
+head -c 6000000 /dev/zero | tr '\\0' x
+echo '"}'
+echo '{"__REALTIME_TIMESTAMP":"1782900001000000","PRIORITY":"6","MESSAGE":"last"}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	entries, err := ReadJournal(ctx, JournalOptions{Lines: 10})
+	if err != nil {
+		t.Fatalf("ReadJournal: %v", err)
+	}
+	if len(entries) != 2 || entries[0].Message != "first" || entries[1].Message != "last" {
+		t.Errorf("got %d entries, want the two ordinary records around the huge one", len(entries))
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 )
 
@@ -36,11 +35,11 @@ type Submodule struct {
 // an error, for a repository with none at all (`git submodule
 // status` itself exits 0 with no output in that case).
 func Submodules(ctx context.Context, root string) ([]Submodule, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "submodule", "status")
+	cmd := gitCmd(ctx, root, "submodule", "status")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -92,11 +91,11 @@ func Submodules(ctx context.Context, root string) ([]Submodule, error) {
 // FetchRemote/PushRemote/PullRemote already do — a submodule on an
 // SSH remote must never block on an interactive credential prompt.
 func UpdateSubmodule(ctx context.Context, root, path string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "submodule", "update", "--init", "--", path)
-	cmd.Env = cmdEnvironWithoutPrompts()
+	cmd := gitCmd(ctx, root, "submodule", "update", "--init", "--", path)
+	cmd.Env = cmdEnvironWithoutPrompts(ctx, root)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

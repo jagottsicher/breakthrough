@@ -25,7 +25,7 @@ const DefaultPreviewLimit = 8 << 20 // 8 MiB
 // show through internal/ui's showError the same way any other
 // filesystem-facing error in this app does.
 func ReadPreview(path string, limit int64) (data []byte, truncated bool, err error) {
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -35,14 +35,6 @@ func ReadPreview(path string, limit int64) (data []byte, truncated bool, err err
 	// deferred Close, which does propagate one because it writes.
 	defer func() { _ = f.Close() }()
 
-	info, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if info.IsDir() {
-		return nil, false, fmt.Errorf("%s: is a directory", path)
-	}
-
 	buf, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, false, err
@@ -51,4 +43,21 @@ func ReadPreview(path string, limit int64) (data []byte, truncated bool, err err
 		return buf[:limit], true, nil
 	}
 	return buf, false, nil
+}
+
+// openRegular opens path for reading if it's a regular file (or a symlink
+// to one). Checked before opening, not after: opening a FIFO nobody is
+// writing to blocks forever, and Look opens files on the UI goroutine.
+func openRegular(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	switch mode := info.Mode(); {
+	case mode.IsDir():
+		return nil, fmt.Errorf("%s: is a directory", path)
+	case !mode.IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file (a device, socket, or named pipe)", path)
+	}
+	return os.Open(path)
 }

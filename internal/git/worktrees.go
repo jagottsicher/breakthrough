@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -43,11 +42,11 @@ type Worktree struct {
 // erroring on it (a future git version adding a new line kind here
 // should degrade, not break this dashboard).
 func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "worktree", "list", "--porcelain")
+	cmd := gitCmd(ctx, root, "worktree", "list", "--porcelain")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -117,10 +116,10 @@ func WorktreePath(root, branch string) (string, error) {
 // must already exist, but path itself must not (git's own
 // requirement, not one this function adds).
 func AddWorktree(ctx context.Context, root, path, branch string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "worktree", "add", path, branch)
+	cmd := gitCmd(ctx, root, "worktree", "add", path, branch)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

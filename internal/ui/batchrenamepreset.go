@@ -86,7 +86,7 @@ func (r *Root) openBatchRenamePresetPicker() {
 	}
 	for _, p := range presets {
 		preset := p // captured per item, not the shared loop variable
-		r.batch.PresetList.AddItem(preset.Name, "", 0, func() {
+		r.batch.PresetList.AddItem(tview.Escape(preset.Name), "", 0, func() {
 			r.hideOverlay()
 			r.applyBatchRenamePreset(preset)
 		})

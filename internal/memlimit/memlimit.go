@@ -44,7 +44,7 @@ const fraction = 0.8
 // sandbox without it — is treated as "cannot determine total RAM",
 // not an error: Apply simply does nothing and returns false, leaving
 // this process's own memory behavior exactly as it was before this
-// package existed. That covers macOS/BSD (CLAUDE.md: must be
+// package existed. That covers macOS/BSD (which must be
 // considered, not necessarily matched feature-for-feature) without
 // any platform-specific code of its own.
 func Apply() (limitBytes int64, applied bool) {

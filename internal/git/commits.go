@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,17 +62,17 @@ const CommitLogLimit = 200
 // to show yet, not broken" shape Branches' own empty-repo case has via
 // for-each-ref's own empty-but-successful output.
 func Log(ctx context.Context, root string, limit int) ([]LogEntry, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "log",
+	cmd := gitCmd(ctx, root, "log",
 		"-n", strconv.Itoa(limit),
 		"--format=%H%x00%h%x00%s%x00%cI%x00%an%x00%ae%x00%P")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if verifyErr := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--verify", "-q", "HEAD").Run(); verifyErr != nil {
+		if verifyErr := gitCmd(ctx, root, "rev-parse", "--verify", "-q", "HEAD").Run(); verifyErr != nil {
 			return nil, nil
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
@@ -115,15 +115,15 @@ func Log(ctx context.Context, root string, limit int) ([]LogEntry, error) {
 // rev-list --count` on a repository with no commits at all isn't a
 // real error, just nothing to count yet.
 func CommitCount(ctx context.Context, root string) (int, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "rev-list", "--count", "HEAD")
+	cmd := gitCmd(ctx, root, "rev-list", "--count", "HEAD")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		if verifyErr := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--verify", "-q", "HEAD").Run(); verifyErr != nil {
+		if verifyErr := gitCmd(ctx, root, "rev-parse", "--verify", "-q", "HEAD").Run(); verifyErr != nil {
 			return 0, nil
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
@@ -147,11 +147,11 @@ func CommitCount(ctx context.Context, root string) (int, error) {
 // show` already knows how to render a root commit's own diff (against
 // the empty tree) without needing that case handled here separately.
 func CommitDiff(ctx context.Context, root, hash string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "show", "--format=", hash)
+	cmd := gitCmd(ctx, root, slices.Concat([]string{"show", "--format="}, plainDiff, []string{hash})...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -173,11 +173,11 @@ func CommitDiff(ctx context.Context, root, hash string) (string, error) {
 // arguments at the call site is the whole of a reverse diff; no
 // separate flag or function for it.
 func DiffRefs(ctx context.Context, root, a, b string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "diff", a, b)
+	cmd := gitCmd(ctx, root, slices.Concat([]string{"diff"}, plainDiff, []string{a, b, "--"})...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

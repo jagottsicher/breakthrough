@@ -152,6 +152,12 @@ func (t *Tracker) save() {
 	if t.persistPath == "" {
 		return
 	}
+	// Held across the whole write, not just the snapshot: otherwise two
+	// jobs finishing together could write theirs in the wrong order, the
+	// older snapshot dropping the newer job again.
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
+
 	t.mu.Lock()
 	var done []Operation
 	for _, op := range t.ops {
@@ -184,5 +190,28 @@ func (t *Tracker) save() {
 	if err := os.MkdirAll(filepath.Dir(t.persistPath), 0o755); err != nil {
 		return
 	}
-	_ = os.WriteFile(t.persistPath, data, 0o644)
+	_ = writeFileAtomic(t.persistPath, data, 0o644)
+}
+
+// writeFileAtomic writes data to a temporary file next to path and
+// renames it into place, so path always holds a complete file — another
+// instance starting up, or this one being killed, never sees half of it.
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // nothing left there once the rename worked
+
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	return err
 }

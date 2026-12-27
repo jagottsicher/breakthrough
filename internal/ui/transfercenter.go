@@ -262,13 +262,13 @@ func (r *Root) renderTransferCenter() {
 			tview.NewTableCell(padRight(op.StartTime.Format("15:04:05"), transferCenterColumnWidth(transferCenterColStarted))).
 				SetTextColor(r.theme.PlaceholderText).SetSelectable(true))
 		r.transfer.Table.SetCell(row, transferCenterColResult,
-			tview.NewTableCell(padRight(transferCenterResultText(op), transferCenterColumnWidth(transferCenterColResult))).
+			tview.NewTableCell(padRight(tview.Escape(transferCenterResultText(op)), transferCenterColumnWidth(transferCenterColResult))).
 				SetTextColor(statusColor).SetSelectable(true))
 		r.transfer.Table.SetCell(row, transferCenterColSource,
-			tview.NewTableCell(padRight(op.Source, transferCenterColumnWidth(transferCenterColSource))).
+			tview.NewTableCell(padRight(tview.Escape(op.Source), transferCenterColumnWidth(transferCenterColSource))).
 				SetTextColor(r.theme.Text).SetSelectable(true))
 		r.transfer.Table.SetCell(row, transferCenterColTarget,
-			tview.NewTableCell(op.Target).
+			tview.NewTableCell(tview.Escape(op.Target)).
 				SetTextColor(r.theme.Text).SetSelectable(true))
 	}
 
@@ -293,10 +293,13 @@ func (r *Root) selectedTransferCenterOperation() (operations.Operation, bool) {
 // selected row's own Operation.ID back to whichever live job it belongs
 // to, if any, and calls that job's own existing cancel function rather
 // than building a second ID→job registry this package would have to
-// keep in sync: Root already knows (r.pasteJob.opID/r.rsync.Job.opID),
+// keep in sync: Root already knows (r.pasteJob/r.rsync.Job/r.compress.Job),
 // and there's at most one of each live at a time. A row with no live
 // job behind it (already finished, or belongs to neither) is simply
 // left alone.
+//
+// Asks first and leaves the queue running, exactly like the status bar's
+// own "✕" buttons (see bgjobcancel.go).
 func (r *Root) cancelSelectedTransferCenterOperation() {
 	op, ok := r.selectedTransferCenterOperation()
 	if !ok || op.State == operations.StateDone {
@@ -304,9 +307,11 @@ func (r *Root) cancelSelectedTransferCenterOperation() {
 	}
 	switch {
 	case r.pasteJob != nil && r.pasteJob.opID == op.ID:
-		r.cancelPasteJob()
+		r.confirmCancelCurrentPaste()
 	case r.rsync.Job != nil && r.rsync.Job.opID == op.ID:
-		r.cancelRsyncJob()
+		r.confirmCancelCurrentRsync()
+	case r.compress.Job != nil && r.compress.Job.opID == op.ID:
+		r.confirmCancelCurrentCompress()
 	}
 }
 

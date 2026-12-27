@@ -228,7 +228,7 @@ func TestAnthropicReplyExplainsRefusal(t *testing.T) {
 // "refusal") and anthropicFallbacks retried it on another model
 // within the same call, which answered — the response's top-level
 // "model" then differs from what was requested. That substitution
-// must be visible to the caller, not silent (CLAUDE.md's own "no
+// must be visible to the caller, not silent (this project's own "no
 // silent errors or substitutions").
 func TestAnthropicReplyNotesWhenAFallbackModelAnswered(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

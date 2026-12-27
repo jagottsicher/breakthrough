@@ -566,7 +566,7 @@ func TestDialRespectsContextCancellationDuringAHungHandshake(t *testing.T) {
 // fresh unix socket, holding exactly one already-added private key —
 // enough for AuthOptions.AgentSocket-based tests to authenticate
 // through a real agent protocol round trip instead of asserting
-// against agentAuthMethod's own internals directly.
+// against dialAgent's own internals directly.
 func startTestAgent(t *testing.T, priv ed25519.PrivateKey) (socketPath string) {
 	t.Helper()
 	keyring := agent.NewKeyring()

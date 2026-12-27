@@ -36,21 +36,21 @@ func (r *Root) openGitBreachOperationContinue() {
 	// runs: completing the merge consumes .git/MERGE_MSG, the only
 	// record of which finish this conflict belonged to.
 	pendingFeature := r.gitBreach.PendingGitFlowFinish
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.ContinueOperation(ctx, r.gitBreach.Root, r.gitBreach.Operation); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	if pendingFeature != "" {
-		// Best-effort: the merge itself already landed on develop
-		// either way, so a refusal here (an unrelated worktree still
-		// has this branch checked out, say) only ever leaves a stale
-		// branch name behind — never a real failure worth its own
-		// error overlay over what Continue already accomplished.
-		_ = git.DeleteBranch(ctx, r.gitBreach.Root, r.gitBreach.GitFlowFeaturePrefix+pendingFeature)
-	}
-	r.reloadGitBreach()
+	op, prefix := r.gitBreach.Operation, r.gitBreach.GitFlowFeaturePrefix
+	r.runGitBreachAction("continued "+op.String(), func(ctx context.Context, root string) error {
+		if err := git.ContinueOperation(ctx, root, op); err != nil {
+			return err
+		}
+		if pendingFeature != "" {
+			// Best-effort: the merge itself already landed on develop
+			// either way, so a refusal here (an unrelated worktree still
+			// has this branch checked out, say) only ever leaves a stale
+			// branch name behind — never a real failure worth its own
+			// error overlay over what Continue already accomplished.
+			_ = git.DeleteBranch(ctx, root, prefix+pendingFeature)
+		}
+		return nil
+	}, nil)
 }
 
 // openGitBreachOperationAbort is "A" — always confirms first, the same
@@ -72,13 +72,9 @@ func (r *Root) openGitBreachOperationAbort() {
 }
 
 func (r *Root) runGitBreachOperationAbort(op git.Operation) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.AbortOperation(ctx, r.gitBreach.Root, op); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
+	r.runGitBreachAction("abort", func(ctx context.Context, root string) error {
+		return git.AbortOperation(ctx, root, op)
+	}, nil)
 }
 
 // openGitBreachOperationSkip is "K" — git.SkipOperation itself already
@@ -90,11 +86,8 @@ func (r *Root) openGitBreachOperationSkip() {
 	if r.gitBreach.Operation == git.OperationNone {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitBreachFetchTimeout)
-	defer cancel()
-	if err := git.SkipOperation(ctx, r.gitBreach.Root, r.gitBreach.Operation); err != nil {
-		r.showTransientErrorOverOverlay(fmt.Errorf("git breach: %w", err))
-		return
-	}
-	r.reloadGitBreach()
+	op := r.gitBreach.Operation
+	r.runGitBreachAction("skip", func(ctx context.Context, root string) error {
+		return git.SkipOperation(ctx, root, op)
+	}, nil)
 }

@@ -8,7 +8,7 @@
 // or math/rand's global source — the same contract internal/git's
 // own pure helpers (DiffPage, AuthorColorIndex) already follow, for
 // the identical reason: it's what makes an animation testable at all
-// per CLAUDE.md ("neue Fachlogik immer mit _test.go"). internal/ui
+// per this project's own rules ("neue Fachlogik immer mit _test.go"). internal/ui
 // owns everything this package doesn't: the tview.Primitive, the
 // ticker driving which frame to ask for next, and QueueUpdateDraw.
 package easteregg

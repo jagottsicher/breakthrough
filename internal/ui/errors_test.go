@@ -36,9 +36,7 @@ func TestShowTransientErrorWithANilErrorIsANoOp(t *testing.T) {
 
 // TestAutoHideErrorClosesTheNoticeItWasArmedFor pins the timer callback
 // showTransientError arms (see autoHideError's own doc comment) —
-// called directly rather than waiting on a real errorAutoHideDelay, the
-// same "call the timer's own body, don't wait on it" shape
-// rollbackFirewallRule's own tests already use.
+// called directly rather than waiting on a real errorAutoHideDelay.
 func TestAutoHideErrorClosesTheNoticeItWasArmedFor(t *testing.T) {
 	r, err := NewRoot(tview.NewApplication(), fixtureDir(t))
 	if err != nil {

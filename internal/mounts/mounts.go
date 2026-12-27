@@ -9,6 +9,7 @@ package mounts
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -129,9 +130,23 @@ func Read() ([]Entry, error) {
 }
 
 // runFindmnt runs "findmnt -J <extraArg>" and parses its JSON output.
+//
+// findmnt exits 1 without printing anything when it simply has nothing to
+// list — the normal case for "--fstab" on WSL and in containers, whose
+// /etc/fstab is empty. That is an empty table, not a failure.
 func runFindmnt(extraArg string) ([]findmntNode, error) {
 	out, err := exec.Command("findmnt", "-J", extraArg).Output()
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			message := strings.TrimSpace(string(exitErr.Stderr))
+			if exitErr.ExitCode() == 1 && len(out) == 0 && message == "" {
+				return nil, nil
+			}
+			if message != "" {
+				return nil, fmt.Errorf("findmnt %s: %w: %s", extraArg, err, message)
+			}
+		}
 		return nil, fmt.Errorf("findmnt %s: %w", extraArg, err)
 	}
 	return parseFindmntJSON(out)

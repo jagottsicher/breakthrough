@@ -2,9 +2,11 @@ package viewer
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadPreviewWithinLimitIsNotTruncated(t *testing.T) {
@@ -82,5 +84,32 @@ func TestReadPreviewOnDirectory(t *testing.T) {
 	_, _, err := ReadPreview(dir, 1024)
 	if err == nil {
 		t.Fatal("want an error when path is a directory, got nil")
+	}
+}
+
+// TestLookNeverBlocksOnNamedPipe: opening a FIFO nobody writes to blocks
+// forever, and Look opens files on the UI goroutine.
+func TestLookNeverBlocksOnNamedPipe(t *testing.T) {
+	requireTool(t, "mkfifo")
+	fifo := filepath.Join(t.TempDir(), "pipe.gz")
+	if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+		t.Fatalf("mkfifo: %v: %s", err, out)
+	}
+	for name, look := range map[string]func() error{
+		"Load":              func() error { _, err := Load(fifo, 1024); return err },
+		"DecompressForLook": func() error { _, cleanup, err := DecompressForLook(fifo, 1024); cleanup(); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { done <- look() }()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+					t.Errorf("err = %v, want it to say this is not a regular file", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("blocked on a named pipe")
+			}
+		})
 	}
 }

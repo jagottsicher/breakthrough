@@ -83,6 +83,11 @@ func Hash(ctx context.Context, path string, onProgress func(readBytes int64)) (H
 	if fi.IsDir() {
 		return Hashes{}, fmt.Errorf("fsops: %s is a directory, hashing is only supported for files", path)
 	}
+	if !fi.Mode().IsRegular() {
+		// Opening a named pipe waits for someone to write to it, and a
+		// device may never end.
+		return Hashes{}, fmt.Errorf("fsops: %s is not a regular file, hashing is only supported for files", path)
+	}
 
 	f, err := os.Open(path)
 	if err != nil {

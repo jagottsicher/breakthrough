@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -33,36 +34,115 @@ func AnnotateShadows(rules []Rule) []Rule {
 	return out
 }
 
-// covers reports whether every packet b would ever match is also matched by
-// a — a restricts nothing that b doesn't already restrict at least as
-// broadly, on every one of protocol, port, source, destination, interface.
+// covers reports whether a matches every packet b could ever match, and
+// decides it — the relation AnnotateShadows needs. A partly understood
+// rule, or one that decides nothing or can't be followed, covers nothing.
 func covers(a, b Rule) bool {
-	if a.Protocol != "" && !strings.EqualFold(a.Protocol, b.Protocol) {
-		return false
-	}
-	if !portsCover(a, b) {
-		return false
-	}
-	if a.Source != "" && !cidrCovers(a.Source, b.Source) {
-		return false
-	}
-	if a.Destination != "" && !cidrCovers(a.Destination, b.Destination) {
-		return false
-	}
-	if a.Interface != "" && a.Interface != b.Interface {
-		return false
-	}
-	return true
+	return !a.Partial && decides(a) && relate(a, b) == matchAlways
 }
 
-func portsCover(a, b Rule) bool {
-	if a.HasAnyPort() {
-		return true
+// decides reports whether a matching packet's fate is settled by r.
+func decides(r Rule) bool {
+	return r.Action != ActionLog && r.Action != ActionOther
+}
+
+// match says how much of the traffic described by one rule (or request)
+// another rule applies to.
+type match int
+
+const (
+	matchNever  match = iota // none of it
+	matchMaybe               // some of it, or too little is known to tell
+	matchAlways              // all of it
+)
+
+// relate compares a's own conditions with everything b describes. A field
+// b leaves open can only be fully matched by an a that leaves it open too.
+func relate(a, b Rule) match {
+	return min(
+		relateValue(a.Family, b.Family),
+		relateValue(strings.ToLower(a.Protocol), strings.ToLower(b.Protocol)),
+		relatePorts(a, b),
+		relateAddr(a.Source, b.Source),
+		relateAddr(a.Destination, b.Destination),
+		relateInterface(a.Interface, b.Interface),
+		relateState(a.State, b.State),
+	)
+}
+
+func relateValue(a, b string) match {
+	switch {
+	case a == "" || a == b:
+		return matchAlways
+	case b == "":
+		return matchMaybe
+	default:
+		return matchNever
 	}
-	if b.HasAnyPort() {
-		return false // a restricts to a port range, b doesn't — b also matches ports outside it
+}
+
+func relatePorts(a, b Rule) match {
+	switch {
+	case a.HasAnyPort():
+		return matchAlways
+	case b.HasAnyPort():
+		return matchMaybe // a restricts to a port range, b doesn't — b also matches ports outside it
+	case a.PortFrom <= b.PortFrom && b.PortTo <= a.PortTo:
+		return matchAlways
+	case a.PortFrom <= b.PortTo && b.PortFrom <= a.PortTo:
+		return matchMaybe
+	default:
+		return matchNever
 	}
-	return a.PortFrom <= b.PortFrom && b.PortTo <= a.PortTo
+}
+
+func relateAddr(a, b string) match {
+	switch {
+	case a == "" || cidrCovers(a, b):
+		return matchAlways
+	case b == "" || cidrCovers(b, a):
+		return matchMaybe
+	}
+	_, errA := toIPNet(a)
+	_, errB := toIPNet(b)
+	if errA != nil || errB != nil {
+		return matchMaybe // not an address this package can compare
+	}
+	return matchNever
+}
+
+// relateInterface also honors the trailing wildcard iptables ("eth+") and
+// nftables ("eth*") both allow in a rule's own interface name.
+func relateInterface(a, b string) match {
+	if prefix, ok := strings.CutSuffix(strings.Replace(a, "+", "*", 1), "*"); ok && b != "" && strings.HasPrefix(b, prefix) {
+		return matchAlways
+	}
+	return relateValue(a, b)
+}
+
+func relateState(a, b string) match {
+	if a == "" || a == b {
+		return matchAlways
+	}
+	if b == "" {
+		return matchMaybe
+	}
+	states := strings.Split(a, ",")
+	shared, total := 0, 0
+	for s := range strings.SplitSeq(b, ",") {
+		total++
+		if slices.Contains(states, s) {
+			shared++
+		}
+	}
+	switch shared {
+	case 0:
+		return matchNever
+	case total:
+		return matchAlways
+	default:
+		return matchMaybe
+	}
 }
 
 // cidrCovers reports whether every address b (a single IP or a CIDR) itself

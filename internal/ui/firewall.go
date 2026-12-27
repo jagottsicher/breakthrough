@@ -3,7 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
-	"time"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -66,11 +66,8 @@ type firewallState struct {
 	RollbackTitleBar   *tview.TextView
 	RollbackText       *tview.TextView
 	RollbackKeepBtn    *tview.Button
-	RollbackTimer      *time.Timer
-	RollbackCancel     context.CancelFunc
-	RollbackDeadline   time.Time
-	RollbackBackend    firewall.Backend
-	RollbackSpec       firewall.NewRuleSpec
+	Rollbacks          []*firewallRollback // every rule still waiting for "keep" or its revert
+	RollbackCancel     context.CancelFunc  // stops the countdown; nil whenever Rollbacks is empty
 	SimulateLayout     *tview.Flex
 	SimulateTitleBar   *tview.TextView
 	SimulateForm       *tview.Form
@@ -338,11 +335,9 @@ func (r *Root) renderFirewallSection(startRow int, label string, rules []firewal
 func (r *Root) renderFirewallRow(row int, rule firewall.Rule) {
 	textColor := r.theme.Text
 	actionColor := r.actionColor(rule.Action)
-	note := ""
 	if rule.ShadowedByOrder != 0 {
 		textColor = r.theme.MutedTextColor
 		actionColor = r.theme.MutedTextColor
-		note = fmt.Sprintf("shadowed by #%d (%s)", rule.ShadowedByOrder, rule.ShadowedByAction)
 	}
 
 	cell := func(col int, text string, color tcell.Color) {
@@ -362,17 +357,42 @@ func (r *Root) renderFirewallRow(row int, rule firewall.Rule) {
 	cell(firewallColSource, rule.SourceLabel(), textColor)
 	cell(firewallColDestination, rule.DestinationLabel(), textColor)
 	cell(firewallColInterface, rule.InterfaceLabel(), textColor)
-	cell(firewallColNote, note, r.theme.WarningText)
+	cell(firewallColNote, tview.Escape(firewallRuleNote(rule)), r.theme.WarningText)
+}
+
+// firewallRuleNote says everything about rule the other columns can't:
+// that an earlier rule makes it unreachable, which packets it is limited
+// to, and — for a rule only partly understood — the backend's own text,
+// since the columns alone would then claim more than the rule does.
+func firewallRuleNote(rule firewall.Rule) string {
+	var notes []string
+	if rule.ShadowedByOrder != 0 {
+		notes = append(notes, fmt.Sprintf("shadowed by #%d (%s)", rule.ShadowedByOrder, rule.ShadowedByAction))
+	}
+	if rule.Family == "ip6" {
+		notes = append(notes, "IPv6")
+	}
+	if rule.State != "" {
+		notes = append(notes, "only "+rule.State+" connections")
+	}
+	if rule.Partial {
+		notes = append(notes, "more conditions: "+strings.Join(strings.Fields(rule.Raw), " "))
+	}
+	return strings.Join(notes, "; ")
 }
 
 // actionColor picks ALLOW's own green, DENY/REJECT's own red — the same
 // "stop sign" convention a firewall's own action already carries
 // everywhere else, not a color this screen invented.
 func (r *Root) actionColor(action firewall.Action) tcell.Color {
-	if action == firewall.ActionAllow {
+	switch action {
+	case firewall.ActionAllow:
 		return r.theme.EntryExecutable
+	case firewall.ActionDeny, firewall.ActionReject:
+		return r.theme.CriticalText
+	default:
+		return r.theme.Text // decides nothing by itself
 	}
-	return r.theme.CriticalText
 }
 
 // captureFirewallKey is the Firewall screen's own key handling: Escape

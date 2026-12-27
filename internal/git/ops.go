@@ -2,13 +2,51 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 )
+
+// gitCmd is every git subprocess this package starts against a repository.
+//
+// ctx ending sends SIGTERM rather than the default SIGKILL: git removes its
+// own lock files on the former, and leaves an index.lock behind that blocks
+// every later command on the latter. WaitDelay then bounds the wait for
+// anything that outlives git itself but still holds its output open — a
+// hook, most commonly.
+func gitCmd(ctx context.Context, root string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// runCmd is cmd.Run, except that git having succeeded while something it
+// started still holds its output open (see gitCmd) is a success.
+func runCmd(cmd *exec.Cmd) error {
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return err
+}
+
+// literalPathspecs comes before the subcommand wherever a path is passed
+// on: a file really named "f[1].log" is a pattern to git otherwise, also
+// matching "f1.log".
+const literalPathspecs = "--literal-pathspecs"
+
+// plainDiff overrides whatever the user configured about how a diff looks
+// (color.ui=always, an external diff tool, other or no a/ b/ prefixes):
+// the output is parsed, and staged from, not just shown.
+var plainDiff = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"}
 
 // run executes a git subcommand against root, returning stderr's own
 // text (trimmed) as the error on failure rather than exec.Cmd's own
@@ -16,17 +54,21 @@ import (
 // to the dashboard's own error display, so it needs to actually say
 // what git objected to.
 func run(ctx context.Context, root string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd := gitCmd(ctx, root, args...)
+	name := args[0]
+	if name == literalPathspecs {
+		name = args[1]
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return fmt.Errorf("git %s: %s", args[0], msg)
+			return fmt.Errorf("git %s: %s", name, msg)
 		}
-		return fmt.Errorf("git %s: %w", args[0], err)
+		return fmt.Errorf("git %s: %w", name, err)
 	}
 	return nil
 }
@@ -38,7 +80,7 @@ func Stage(ctx context.Context, root string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	return run(ctx, root, append([]string{"add", "--"}, paths...)...)
+	return run(ctx, root, append([]string{literalPathspecs, "add", "--"}, paths...)...)
 }
 
 // Unstage runs `git reset -q HEAD --` against paths — the portable
@@ -52,7 +94,7 @@ func Unstage(ctx context.Context, root string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	return run(ctx, root, append([]string{"reset", "-q", "HEAD", "--"}, paths...)...)
+	return run(ctx, root, append([]string{literalPathspecs, "reset", "-q", "HEAD", "--"}, paths...)...)
 }
 
 // ApplyPatchCached stages exactly patch — a complete, directly
@@ -66,11 +108,11 @@ func Unstage(ctx context.Context, root string, paths []string) error {
 // arbitrarily large and routinely contains characters a shell would
 // otherwise need escaping for.
 func ApplyPatchCached(ctx context.Context, root, patch string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "apply", "--cached")
+	cmd := gitCmd(ctx, root, "apply", "--cached")
 	cmd.Stdin = strings.NewReader(patch)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -92,15 +134,17 @@ func ApplyPatchCached(ctx context.Context, root, patch string) error {
 // expected to show it, not treat an empty commit as having silently
 // succeeded.
 func Commit(ctx context.Context, root, message string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "commit", "-m", message)
+	cmd := gitCmd(ctx, root, "commit", "-m", message)
 	cmd.Env = append(os.Environ(), "GIT_EDITOR=true")
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		// "nothing to commit" is on stdout, unlike every real failure.
+		if msg := strings.TrimSpace(cmp.Or(stderr.String(), stdout.String())); msg != "" {
 			return fmt.Errorf("git commit: %s", msg)
 		}
 		return fmt.Errorf("git commit: %w", err)
@@ -171,11 +215,11 @@ func operationArgs(op Operation, step string) ([]string, bool) {
 }
 
 func runOperation(ctx context.Context, root string, args []string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd := gitCmd(ctx, root, args...)
 	cmd.Env = append(os.Environ(), "GIT_EDITOR=true")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -194,17 +238,17 @@ func runOperation(ctx context.Context, root string, args []string) error {
 // it isn't in the index at all yet — see UntrackedContent for what the
 // dashboard actually shows in that case instead.
 func Diff(ctx context.Context, root, path string, staged bool) (string, error) {
-	args := []string{"diff"}
+	args := append([]string{literalPathspecs, "diff"}, plainDiff...)
 	if staged {
 		args = append(args, "--cached")
 	}
 	args = append(args, "--", path)
 
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd := gitCmd(ctx, root, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

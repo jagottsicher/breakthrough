@@ -146,7 +146,11 @@ func removeRemoteRecursive(client remotefs.Client, p string, isDir bool) error {
 // to a directory is left alone — the same as the local
 // implementation's filepath.WalkDir, which never follows one either.
 func chmodDirsRecursiveRemote(client remotefs.Client, p string, mode os.FileMode) error {
-	if err := client.Chmod(p, mode); err != nil {
+	entry, err := client.Stat(p)
+	if err != nil {
+		return err
+	}
+	if err := client.Chmod(p, fsops.KeepSpecialBits(mode, entry.Mode)); err != nil {
 		return err
 	}
 	children, err := client.ListDir(p)
@@ -183,7 +187,7 @@ func chmodFilesRecursiveRemote(client remotefs.Client, p string, mode os.FileMod
 				return err
 			}
 		case fsops.TypeFile:
-			if err := client.Chmod(full, mode); err != nil {
+			if err := client.Chmod(full, fsops.KeepSpecialBits(mode, child.Mode)); err != nil {
 				return err
 			}
 		}

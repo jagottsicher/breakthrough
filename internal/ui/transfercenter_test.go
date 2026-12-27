@@ -123,7 +123,14 @@ func TestCancelSelectedTransferCenterOperationCancelsTheLivePasteJob(t *testing.
 	r.transfer.Table.Select(1, 0)
 
 	r.cancelSelectedTransferCenterOperation()
+	if job.ctx.Err() != nil {
+		t.Fatal("cancelling should ask first")
+	}
+	r.acceptConfirm()
 
+	if r.activePage != transferCenterPage {
+		t.Errorf("activePage = %q, want to be back in Undertow", r.activePage)
+	}
 	if r.pasteJob != nil {
 		t.Error("cancelSelectedTransferCenterOperation should have cancelled the live paste job")
 	}

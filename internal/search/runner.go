@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 )
 
@@ -18,14 +18,10 @@ import (
 // (ArchiveMember != "", Line == 0, set only when Request.IncludeArchives
 // is on), or a content hit *inside* an archive member (Line > 0 AND
 // ArchiveMember != "" both set, from Request.IncludeCompressed finding
-// a match inside a tar/tar.gz/tar.bz2/tar.xz archive — see
-// internal/search/archivecontent.go; a plain .zip's own content match never
-// sets ArchiveMember, since ContentZip/zipgrep greps a member directly
-// without this package ever listing members itself). Path is then the
-// real archive file that was found and opened either way, and
+// a match inside a zip or tar-family archive). Path is then the real
+// archive file that was found and opened either way, and
 // ArchiveMember is the internal member name that actually matched,
-// exactly as the listing tool reported it (see
-// internal/search/archive.go's own listArchiveMembers) — Path always
+// exactly as the archive stores it (see archiveMember) — Path always
 // stays a real, directly-openable filesystem path regardless — never a
 // synthetic combination of the two — so every existing use of Path
 // elsewhere (sorting, "which directory is this in", Properties, ...)
@@ -52,7 +48,8 @@ type Result struct {
 // permission-denied subdirectory find simply skips over; grep's own
 // "no matches found" is its documented exit status 1) — surfacing
 // every one of those as an error would misreport an ordinary empty or
-// partial result as a failure.
+// partial result as a failure. A regular expression the tools would
+// reject is told apart from that up front instead (see checkRequest).
 //
 // Both channels are closed once the search is done — errs strictly
 // before results (see the defer order below), so a caller that first
@@ -68,11 +65,14 @@ func Run(ctx context.Context, req Request) (<-chan Result, <-chan error) {
 	go func() {
 		defer close(results)
 		defer close(errs)
-		var err error
-		if req.Content == ContentNone {
-			err = runFilenameSearch(ctx, req, results)
-		} else {
-			err = runContentSearch(ctx, req, results)
+		req.Scope = findStartPath(req.Scope)
+		err := checkRequest(ctx, req)
+		if err == nil {
+			if req.Content == ContentNone {
+				err = runFilenameSearch(ctx, req, results)
+			} else {
+				err = runContentSearch(ctx, req, results)
+			}
 		}
 		// A cancelled ctx can surface as ctx.Err() from cmd.Start() itself
 		// (e.g. cancel() racing the very start of the search) — that's a
@@ -84,6 +84,18 @@ func Run(ctx context.Context, req Request) (<-chan Result, <-chan error) {
 	}()
 
 	return results, errs
+}
+
+// findStartPath makes a symlinked start directory work: find doesn't
+// descend into a symlink given as its own start path unless told to
+// follow every symlink, but a trailing slash names the directory it
+// points to. Results may then contain a doubled slash (BSD find), so
+// whoever reports one cleans it first.
+func findStartPath(scope string) string {
+	if info, err := os.Lstat(scope); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return strings.TrimSuffix(scope, "/") + "/"
+	}
+	return scope
 }
 
 func runFilenameSearch(ctx context.Context, req Request, results chan<- Result) error {
@@ -125,7 +137,7 @@ func runFilenameSearch(ctx context.Context, req Request, results chan<- Result) 
 		if req.Engine == EngineLocate && underIgnoredDir(path, req.IgnoreDirs) {
 			return true // keep going, just filtered out
 		}
-		return sendResult(ctx, results, Result{Path: path})
+		return sendResult(ctx, results, Result{Path: filepath.Clean(path)})
 	})
 }
 
@@ -223,7 +235,7 @@ func directoryProgressArgs(scope string, ignoreDirs []string, nonRecursive, foll
 	}
 
 	if len(ignoreDirs) > 0 {
-		args = append(args, "(")
+		args = append(args, "-mindepth", "1", "(") // see FindArgs
 		for i, name := range ignoreDirs {
 			if i > 0 {
 				args = append(args, "-o")
@@ -260,7 +272,7 @@ func runFilenameSearchShallowFirst(ctx context.Context, req Request, results cha
 		return fmt.Errorf("locate: regex search isn't available on %s", runtime.GOOS)
 	}
 	if err := streamNullSeparated(exec.CommandContext(ctx, name, args...), func(path string) bool {
-		return sendResult(ctx, results, Result{Path: path})
+		return sendResult(ctx, results, Result{Path: filepath.Clean(path)})
 	}); err != nil {
 		return err
 	}
@@ -274,17 +286,17 @@ func runFilenameSearchShallowFirst(ctx context.Context, req Request, results cha
 		return fmt.Errorf("locate: regex search isn't available on %s", runtime.GOOS)
 	}
 	return streamNullSeparated(exec.CommandContext(ctx, name, args...), func(path string) bool {
-		if filepath.Dir(path) == scope {
+		if path = filepath.Clean(path); path == scope || filepath.Dir(path) == scope {
 			return true // already reported by the shallow pass above
 		}
-		return sendResult(ctx, results, Result{Path: path})
+		return sendResult(ctx, results, Result{Path: filepath.Clean(path)})
 	})
 }
 
 // filenameCommand builds the actual command line for one Engine-driven
 // filename match — find or locate, depending on engine — against
 // pattern/mode/caseSensitive. Takes these as explicit parameters
-// rather than a Request directly: listThenGrep below needs to build
+// rather than a Request directly: listRegularFiles needs to build
 // this same command for a *name-narrowing* pattern (Request.NamePattern/
 // NameMode/its own separate case-sensitivity), never Request.Pattern/
 // Mode itself (the content pattern, for that caller) — a single
@@ -320,128 +332,6 @@ func underIgnoredDir(path string, ignoreDirs []string) bool {
 		}
 	}
 	return false
-}
-
-func runContentSearch(ctx context.Context, req Request, results chan<- Result) error {
-	// NamePattern narrows a grep-backed content search to files matching
-	// it first (see Request's own doc comment on NamePattern) — checked
-	// ahead of the Content switch below since it changes ContentGrep's
-	// own strategy entirely (listThenGrep instead of one recursive grep
-	// call over req.Scope directly); ContentGzip/ContentZip already
-	// always go through listThenGrep for their own, unrelated reason
-	// (zgrep/zipgrep can't recurse at all — see listThenGrep's own doc
-	// comment), so NamePattern doesn't change anything for those two.
-	//
-	// Only this — a NamePattern-narrowed (or archive) search — and a
-	// plain filename search (see runFilenameSearch) ever consult
-	// req.Engine at all: a *plain* content search below (Content ==
-	// ContentGrep, NamePattern empty) has no file list of its own to
-	// build in the first place — nothing for locate to narrow — so it
-	// always runs one live, recursive grep over req.Scope regardless of
-	// Engine, the same as it always has. Per the user's own explicit
-	// request: Engine only ever means something once there's an actual
-	// name-matching step for it to drive.
-	if req.NamePattern != "" && req.Content == ContentGrep {
-		// IncludeCompressed additionally narrows every zip/tar-family
-		// archive found under Scope to just the members whose own name
-		// matches NamePattern too, searching only those for content (a
-		// real user report: Filename "fstab" + Content "leere" used to
-		// find nothing inside any archive at all, since IncludeCompressed
-		// was never even consulted once NamePattern was set — see
-		// startArchiveContentSearchNarrowed in archivecontent.go). Runs
-		// concurrently with the plain NamePattern-narrowed grep right
-		// below it, not before or after — same "don't block one on the
-		// other" reasoning startCompressedContentSearch's own doc comment
-		// gives for the un-narrowed case.
-		waitArchives := startArchiveContentSearchNarrowed(ctx, req, results)
-		defer waitArchives()
-
-		return listThenGrep(ctx, req, req.NamePattern, req.NameMode, req.CaseSensitive, "grep", func(f string) []string {
-			// nil, not req.IgnoreDirs: f is already one single, already-
-			// approved file by the time it gets here (see listThenGrep's
-			// own doc comment) — IgnoreDirs already did its real work one
-			// level up, pruning whole subtrees out of the find/locate
-			// listing step before grep ever runs at all; --exclude-dir on
-			// a single-file invocation would have nothing left to match
-			// against.
-			return GrepArgs(req.Pattern, f, req.Mode, nil, req.CaseSensitive, req.WholeWords, req.FirstHit)
-		}, results)
-	}
-	switch req.Content {
-	case ContentGrep:
-		// IncludeCompressed runs concurrently with the plain grep call
-		// right below it, not before or after — see
-		// startCompressedContentSearch's own doc comment on why. Its tar-
-		// family counterpart (tar/tar.gz/tar.bz2/tar.xz — see
-		// archivecontent.go) runs the same way, for the same reason.
-		wait := startCompressedContentSearch(ctx, req, results)
-		defer wait()
-		waitTar := startTarContentSearch(ctx, req, results)
-		defer waitTar()
-
-		// Unlike the NamePattern-narrowed call just above, this walks
-		// req.Scope directly — grep itself is the only thing that will
-		// ever see, and so the only thing that can skip, an ignored
-		// subtree here (see GrepArgs' own doc comment on --exclude-dir).
-		cmd := exec.CommandContext(ctx, "grep", GrepArgs(req.Pattern, req.Scope, req.Mode, req.IgnoreDirs, req.CaseSensitive, req.WholeWords, req.FirstHit)...)
-		return streamGrepLines(ctx, cmd, results)
-	case ContentGzip:
-		return listThenGrep(ctx, req, "*.gz", ModeGlob, false, "zgrep", func(f string) []string {
-			return ZgrepArgs(req.Pattern, req.Mode, f, req.CaseSensitive, req.WholeWords, req.FirstHit)
-		}, results)
-	case ContentZip:
-		return listThenGrep(ctx, req, "*.zip", ModeGlob, false, "zipgrep", func(f string) []string {
-			return ZipgrepArgs(req.Pattern, req.Mode, f, req.CaseSensitive, req.WholeWords, req.FirstHit)
-		}, results)
-	}
-	return nil
-}
-
-// listThenGrep lists every file under req.Scope matching namePattern
-// (an archive extension glob for ContentGzip/ContentZip, or the user's
-// own NamePattern — see runContentSearch) via req.Engine — find or
-// locate, the exact same choice filenameCommand already makes for a
-// plain filename search, reused here rather than hardcoding find —
-// then runs one tool invocation per file found, streaming each one's
-// matches as they're found. Originally just for zgrep/zipgrep, neither
-// of which supports recursing a directory tree itself (see their own
-// doc comments in grep.go) — reused for a NamePattern-narrowed plain
-// grep too, since it's the exact same shape: list the candidates
-// first, run the content tool once per candidate rather than once
-// across the whole tree. A single file that fails to start (a corrupt
-// archive, an odd permission) is skipped rather than aborting the rest
-// of the search: unlike the top-level find/locate/grep call, this
-// isn't the one command the whole search depends on.
-//
-// nameCaseSensitive is separate from req.CaseSensitive (used for the
-// content pattern itself, passed to buildArgs): for the archive-glob
-// callers it's always false regardless — a user almost certainly wants
-// both cases of ".gz"/".zip" either way — but for a real user-typed
-// NamePattern it should follow the same toggle the user actually
-// checked, so callers pass it explicitly rather than this func
-// assuming either default.
-func listThenGrep(ctx context.Context, req Request, namePattern string, nameMode Mode, nameCaseSensitive bool, tool string, buildArgs func(file string) []string, results chan<- Result) error {
-	name, args, ok := filenameCommand(req.Engine, req.Scope, namePattern, nameMode, req.IgnoreDirs, nameCaseSensitive, req.NonRecursive, req.FollowSymlinks)
-	if !ok {
-		return fmt.Errorf("locate: regex search isn't available on %s", runtime.GOOS)
-	}
-	listCmd := exec.CommandContext(ctx, name, args...)
-	return streamNullSeparated(listCmd, func(file string) bool {
-		// locate has no prune step of its own — its results come from a
-		// prebuilt index, not a live walk — so it needs the exact same
-		// client-side IgnoreDirs filter runFilenameSearch's own locate
-		// branch already applies, for the same reason (see its own doc
-		// comment).
-		if req.Engine == EngineLocate && underIgnoredDir(file, req.IgnoreDirs) {
-			return true // keep going, just filtered out
-		}
-		if ctx.Err() != nil {
-			return false
-		}
-		cmd := exec.CommandContext(ctx, tool, buildArgs(file)...)
-		_ = streamGrepLines(ctx, cmd, results) // a single file failing to start doesn't abort the rest — see this func's own doc comment
-		return true
-	})
 }
 
 // sendResult sends r on results, reporting via its own bool return
@@ -487,50 +377,4 @@ func streamNullSeparated(cmd *exec.Cmd, onPath func(path string) bool) error {
 	}
 	_ = cmd.Wait() // see Run's own doc comment — a non-zero exit here isn't itself an error
 	return nil
-}
-
-// streamGrepLines runs cmd (grep/zgrep/zipgrep, all -n'd — see
-// GrepArgs/ZgrepArgs/ZipgrepArgs), parsing each "path:line:text" line
-// of its stdout into a content Result. Only a failure to start cmd is
-// returned as an error, the same as streamNullSeparated.
-func streamGrepLines(ctx context.Context, cmd *exec.Cmd, results chan<- Result) error {
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024) // a long matching line shouldn't truncate the scan
-	for scanner.Scan() {
-		path, line, text, ok := parseGrepLine(scanner.Text())
-		if !ok {
-			continue
-		}
-		if !sendResult(ctx, results, Result{Path: path, Line: line, Text: text}) {
-			break
-		}
-	}
-	_ = cmd.Wait()
-	return nil
-}
-
-// parseGrepLine splits one "-n -H"-formatted grep output line
-// ("path:line:text") into its three parts. A path containing a ":" is
-// a real, if rare, ambiguity this can't resolve perfectly — SplitN
-// with n=3 assumes the first two colons are the separators between
-// path/line/text, which holds unless the path itself contains one
-// before its own line number's colon.
-func parseGrepLine(line string) (path string, lineNo int, text string, ok bool) {
-	parts := strings.SplitN(line, ":", 3)
-	if len(parts) != 3 {
-		return "", 0, "", false
-	}
-	n, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return "", 0, "", false
-	}
-	return parts[0], n, parts[2], true
 }

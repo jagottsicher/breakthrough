@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -37,6 +38,7 @@ import (
 	"github.com/jagottsicher/breakthrough/internal/consigliere"
 	"github.com/jagottsicher/breakthrough/internal/docsearch"
 	"github.com/jagottsicher/breakthrough/internal/firewall"
+	"github.com/jagottsicher/breakthrough/internal/logview"
 	"github.com/jagottsicher/breakthrough/internal/multiplex"
 )
 
@@ -61,7 +63,11 @@ type consigliereState struct {
 	Dragging           bool
 	DragOffsetX        int
 	DragOffsetY        int
+	// Destination is where Messages has been sent so far, see
+	// syncConsigliereDestination.
+	Destination        string
 	ModelCache         map[string][]consigliere.ModelInfo
+	ModelCacheBaseURL  map[string]string // which server each ModelCache entry came from
 	ModelFetchInFlight map[string]bool
 	ModelFetchErr      map[string]error
 }
@@ -651,7 +657,8 @@ func (r *Root) hideConsigliere() {
 }
 
 // restartConsiglierePromptForModeChange forces a fresh Consigliere
-// session whenever Machiavelli Mode is turned on or off from Options
+// session whenever Machiavelli Mode is turned on or off from Options, or
+// the provider changes (see syncConsigliereDestination)
 // — the same "close and reopen starts a fresh conversation" contract
 // showConsigliere already promises for an ordinary close, just
 // triggered by the mode toggle itself instead of requiring the user
@@ -1148,11 +1155,13 @@ func (r *Root) consigliereMachiavelliTerminalScreen(tab *shellTab) string {
 // (see consigliereMachiavelliLogLines), and the Detail page (see
 // consigliereMachiavelliLogDetailEntry) — asking "what does this mean"
 // while looking at one full entry is exactly the case this exists
-// for. The Statistics page is deliberately not gated at all: its own
-// text (logAuditStatsText) is already a pure aggregate — counts by
-// level and by source, never a line's own content — the same risk
-// tier Firewall's rule count or Action Log's category breakdown
-// already get without Machiavelli Mode, so it's always included.
+// for. The Statistics page is always included: its own text
+// (logAuditStatsText) is a pure aggregate — counts by level and by
+// source, never a line's own content — the same risk tier Firewall's
+// rule count or Action Log's category breakdown already get without
+// Machiavelli Mode. The one exception is a source that is itself
+// personal data, an access log's client address, which stays out
+// unless the mode is on (see withoutClientSources).
 func (r *Root) logAuditContextSnapshot() string {
 	var b strings.Builder
 	b.WriteString("Current view: Log Holepunch.\n")
@@ -1182,9 +1191,45 @@ func (r *Root) logAuditContextSnapshot() string {
 			b.WriteString(r.consigliereMachiavelliLogDetailEntry())
 		}
 	case logAuditStatsPage:
-		fmt.Fprintf(&b, "\nStatistics for the currently matching entries:\n%s", logAuditStatsText(r.logAuditViewerVisibleEntries()))
+		entries, withheld := r.logAuditViewerVisibleEntries(), false
+		if !r.settings.ConsigliereHardcoreMode {
+			entries, withheld = withoutClientSources(entries)
+		}
+		fmt.Fprintf(&b, "\nStatistics for the currently matching entries:\n%s", logAuditStatsText(entries))
+		if withheld {
+			b.WriteString("(client addresses are left out of \"By source\")\n")
+		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// withoutClientSources returns entries with Source blanked wherever it
+// names a client rather than a program: in an access log (FormatCLF) it
+// is the address of whoever made the request, which must not leave this
+// machine unless Machiavelli Mode is on. An IP address in any other
+// format's Source is treated the same way. withheld reports whether
+// anything was blanked; entries itself is never modified.
+func withoutClientSources(entries []logview.Entry) (out []logview.Entry, withheld bool) {
+	out = slices.Clone(entries)
+	type origin struct{ file, source string }
+	isClient := map[origin]bool{} // one check per file and source, not per line
+	for i, e := range out {
+		if e.Source == "" {
+			continue
+		}
+		key := origin{e.File, e.Source}
+		client, known := isClient[key]
+		if !known {
+			line, _, _ := strings.Cut(e.Raw, "\n")
+			client = net.ParseIP(e.Source) != nil || logview.Detect([]string{line}) == logview.FormatCLF
+			isClient[key] = client
+		}
+		if client {
+			out[i].Source = ""
+			withheld = true
+		}
+	}
+	return out, withheld
 }
 
 // consigliereContextTierLineCaps maps each named Machiavelli Mode
@@ -1460,9 +1505,11 @@ func (r *Root) consigliereMachiavelliFirewallRules() string {
 		n = lineCap
 	}
 	for _, rule := range rules[:n] {
-		shadowed := ""
-		if rule.ShadowedByOrder != 0 {
-			shadowed = fmt.Sprintf(" [shadowed by #%d %s]", rule.ShadowedByOrder, rule.ShadowedByAction)
+		// The same note the screen shows: without it a rule limited to
+		// some packets would read as if it applied to all of them.
+		note := firewallRuleNote(rule)
+		if note != "" {
+			note = " [" + note + "]"
 		}
 		protocol := rule.Protocol
 		if protocol == "" {
@@ -1470,7 +1517,7 @@ func (r *Root) consigliereMachiavelliFirewallRules() string {
 		}
 		fmt.Fprintf(&b, "#%d %s %s %s port=%s from=%s to=%s via=%s%s\n",
 			rule.Order, rule.Direction, rule.Action, protocol,
-			rule.PortLabel(r.firewall.Services), rule.SourceLabel(), rule.DestinationLabel(), rule.InterfaceLabel(), shadowed)
+			rule.PortLabel(r.firewall.Services), rule.SourceLabel(), rule.DestinationLabel(), rule.InterfaceLabel(), note)
 	}
 	if len(rules) > n {
 		fmt.Fprintf(&b, "(%d further rules not shown)\n", len(rules)-n)
@@ -1842,7 +1889,7 @@ func compareTreeVerdictLabel(v compare.Verdict) string {
 // confusing 401 from the provider itself. Deliberately never silently
 // falls back to consigliere.Mock{} instead: a placeholder reply that
 // reads like a real answer would be exactly the kind of silent
-// failure CLAUDE.md's "keine stillen Fehler" rule rules out.
+// failure this project's own "keine stillen Fehler" rule rules out.
 var errConsigliereNoAPIKey = errors.New("no API key configured — set one in Options → AI Consigliere")
 
 // errConsigliereLocked is the more specific case of the above: an
@@ -2020,14 +2067,31 @@ func (r *Root) submitConsigliereUnlock() {
 	r.consigliere.Input.SetPlaceholder(consigliereInputPlaceholder)
 }
 
+// syncConsigliereDestination starts a fresh conversation when the
+// provider, or the server behind it, is no longer the one the current
+// conversation went to: every question carries the whole history along,
+// and what was told to one provider was never meant for the next.
+func (r *Root) syncConsigliereDestination() {
+	provider := r.settings.ConsigliereProvider
+	destination := provider + " " + r.consigliereBaseURLOverride(provider)
+	if destination == r.consigliere.Destination {
+		return
+	}
+	r.consigliere.Destination = destination
+	if len(r.consigliere.Messages) > 0 {
+		r.restartConsiglierePromptForModeChange()
+	}
+}
+
 // submitConsigliereMessage appends text as a user turn, re-renders the
 // history immediately so the question shows up without waiting for the
 // provider, then asks consigliereProvider for a reply off the UI
-// goroutine — context/cancel per CLAUDE.md's own async rule, and a
+// goroutine — context/cancel per this project's own async rule, and a
 // stale reply from a superseded question (the user already asked a new
 // one, or closed the sidebar — see hideConsigliere) is dropped by the
 // ctx.Err() check below rather than overwriting newer content.
 func (r *Root) submitConsigliereMessage(text string) {
+	r.syncConsigliereDestination()
 	if r.consigliere.Cancel != nil {
 		r.consigliere.Cancel()
 	}

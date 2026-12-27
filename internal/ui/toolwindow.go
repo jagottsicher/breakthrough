@@ -3,9 +3,11 @@ package ui
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -690,6 +692,7 @@ func (tw *toolWindow) close() {
 		return
 	}
 	tw.closed = true
+	hadFocus := tw.HasFocus()
 	tw.cancel()
 	tw.root.RemovePage(tw.id)
 	for i, w := range tw.root.toolWindows {
@@ -697,6 +700,11 @@ func (tw *toolWindow) close() {
 			tw.root.toolWindows = append(tw.root.toolWindows[:i], tw.root.toolWindows[i+1:]...)
 			break
 		}
+	}
+	// Removing the page hands the focus to whatever page is topmost, e.g.
+	// the Details sidebar, where the file list's own keys do nothing.
+	if hadFocus && tw.root.activePage == "" {
+		tw.root.app.SetFocus(tw.root.panel.table)
 	}
 }
 
@@ -841,16 +849,14 @@ func (r *Root) startToolCommand(tw *toolWindow) bool {
 	// state the way a hash/search/sed computation's is, so there's
 	// nothing further here worth resetting.
 	r.safeGo("tool window output", nil, func() {
-		scanner := bufio.NewScanner(pr)
-		for scanner.Scan() {
-			line := scanner.Text()
+		readLines(pr, toolWindowMaxLine, func(line string) {
 			r.app.QueueUpdateDraw(func() {
 				if tw.closed || tw.generation != gen {
 					return
 				}
 				tw.appendLine(line)
 			})
-		}
+		})
 	})
 
 	r.safeGo("tool window process wait", nil, func() {
@@ -875,6 +881,31 @@ func (r *Root) startToolCommand(tw *toolWindow) bool {
 	})
 
 	return true
+}
+
+// toolWindowMaxLine is how many bytes of one output line are shown.
+const toolWindowMaxLine = 16 * 1024
+
+// readLines calls show for every line of in, until in ends. Anything past
+// maxLine bytes of a line is read but not shown: a bufio.Scanner simply
+// stops at an overlong line, and with nobody reading its output any more
+// the command itself then hangs forever.
+func readLines(in io.Reader, maxLine int, show func(line string)) {
+	reader := bufio.NewReaderSize(in, maxLine)
+	for {
+		line, err := reader.ReadSlice('\n')
+		if text := strings.TrimRight(string(line), "\r\n"); errors.Is(err, bufio.ErrBufferFull) {
+			show(strings.ToValidUTF8(text, "") + "… (line cut)")
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = reader.ReadSlice('\n')
+			}
+		} else if err == nil || len(line) > 0 {
+			show(text)
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 // nextToolWindowPosition returns a cascading spawn point for a new tool

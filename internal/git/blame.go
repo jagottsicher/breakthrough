@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -35,11 +34,11 @@ type BlameLine struct {
 // invents for it — surfaced as-is, not specially detected, since it
 // already reads correctly to a user (zero hash, that exact name).
 func Blame(ctx context.Context, root, path string) ([]BlameLine, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "blame", "--line-porcelain", "--", path)
+	cmd := gitCmd(ctx, root, "blame", "--line-porcelain", "--", path)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"strings"
 )
 
 // AnthropicDefaultModel is used when Anthropic.Model is "" —
@@ -199,7 +199,7 @@ func (p Anthropic) Reply(ctx context.Context, req Request) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readBody(resp)
 	if err != nil {
 		return "", fmt.Errorf("consigliere: reading Anthropic response: %w", err)
 	}
@@ -218,29 +218,35 @@ func (p Anthropic) Reply(ctx context.Context, req Request) (string, error) {
 		return "", fmt.Errorf("consigliere: Anthropic returned status %d", resp.StatusCode)
 	}
 
+	// One reply can arrive as several text blocks; together they are the
+	// answer, so returning only the first would silently cut it short.
+	var text strings.Builder
 	for _, block := range parsed.Content {
-		if block.Type == "text" && block.Text != "" {
-			if parsed.StopReason == "max_tokens" {
-				// A real, reported bug: a non-empty TextBlock here does
-				// not mean a complete reply — anthropicMaxTokens can run
-				// out mid-sentence just as easily as it can run out
-				// before any TextBlock at all, and returning that
-				// fragment as if it were the whole answer (e.g. "Ich s")
-				// is a silent wrong result, worse than the loud error
-				// below. Appended rather than discarded: a short, cut-off
-				// fragment is still more useful to the user than nothing.
-				return block.Text + "\n\n[reply cut off — ran out of reply budget; try asking again, or more narrowly]", nil
-			}
-			if parsed.Model != "" && parsed.Model != body.Model {
-				// anthropicFallbacks served this reply, silently, from a
-				// different model than the one configured in Options — a
-				// real, reported risk (CLAUDE.md's own "no silent
-				// substitution") if that went unmentioned: a noticeably
-				// different-sounding answer with no indication why.
-				return fmt.Sprintf("%s\n\n[answered by %s after %s declined]", block.Text, parsed.Model, body.Model), nil
-			}
-			return block.Text, nil
+		if block.Type == "text" {
+			text.WriteString(block.Text)
 		}
+	}
+	if reply := text.String(); reply != "" {
+		if parsed.StopReason == "max_tokens" {
+			// A real, reported bug: a non-empty TextBlock here does
+			// not mean a complete reply — anthropicMaxTokens can run
+			// out mid-sentence just as easily as it can run out
+			// before any TextBlock at all, and returning that
+			// fragment as if it were the whole answer (e.g. "Ich s")
+			// is a silent wrong result, worse than the loud error
+			// below. Appended rather than discarded: a short, cut-off
+			// fragment is still more useful to the user than nothing.
+			return reply + "\n\n[reply cut off — ran out of reply budget; try asking again, or more narrowly]", nil
+		}
+		if parsed.Model != "" && parsed.Model != body.Model {
+			// anthropicFallbacks served this reply, silently, from a
+			// different model than the one configured in Options — a
+			// real, reported risk (this project's own "no silent
+			// substitution") if that went unmentioned: a noticeably
+			// different-sounding answer with no indication why.
+			return fmt.Sprintf("%s\n\n[answered by %s after %s declined]", reply, parsed.Model, body.Model), nil
+		}
+		return reply, nil
 	}
 	if parsed.StopReason == "refusal" {
 		detail := "no explanation given"

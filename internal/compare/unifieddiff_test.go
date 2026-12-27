@@ -1,6 +1,9 @@
 package compare
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseUnifiedDiffOneFileOneHunk(t *testing.T) {
 	diff := `diff --git a/foo.txt b/foo.txt
@@ -192,5 +195,26 @@ func TestParseUnifiedDiffIgnoresNoNewlineMarker(t *testing.T) {
 	}
 	if pairs[0].Kind != PairChanged || pairs[0].Left != "old" || pairs[0].Right != "new" {
 		t.Errorf("pairs[0] = %+v, want Changed old/new", pairs[0])
+	}
+}
+
+// TestParseUnifiedDiffQuotedPath: git quotes any path beyond plain ASCII.
+// Such a file's changes used to be shown as part of the previous file.
+func TestParseUnifiedDiffQuotedPath(t *testing.T) {
+	diff := strings.Join([]string{
+		`diff --git a/a.txt b/a.txt`, `--- a/a.txt`, `+++ b/a.txt`, `@@ -1 +1 @@`, `-x`, `+y`,
+		`diff --git "a/\303\244 \"q\".txt" "b/\303\244 \"q\".txt"`, `--- "a/\303\244 \"q\".txt"`, `+++ "b/\303\244 \"q\".txt"`, `@@ -1 +1 @@`, `-p`, `+q`,
+		`diff --git a/plain.txt "b/\303\266.txt"`, `@@ -1 +1 @@`, `-r`, `+s`,
+		`diff --git "a/\303\266.txt" b/plain.txt`, `@@ -1 +1 @@`, `-t`, `+u`,
+	}, "\n")
+	files := ParseUnifiedDiff(diff)
+	want := []string{"a.txt", `ä "q".txt`, "ö.txt", "plain.txt"}
+	if len(files) != len(want) {
+		t.Fatalf("got %d files, want %d: %+v", len(files), len(want), files)
+	}
+	for i, f := range files {
+		if f.Path != want[i] || len(f.Pairs) != 1 {
+			t.Errorf("files[%d] = %q with %d rows, want %q with 1", i, f.Path, len(f.Pairs), want[i])
+		}
 	}
 }

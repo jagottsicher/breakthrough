@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -125,7 +124,7 @@ func ListAnthropicModels(ctx context.Context, apiKey, baseURL string, client *ht
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readBody(resp)
 	if err != nil {
 		return nil, fmt.Errorf("consigliere: reading Anthropic models response: %w", err)
 	}
@@ -194,7 +193,7 @@ func ListOpenAICompatModels(ctx context.Context, apiKey, baseURL string, client 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readBody(resp)
 	if err != nil {
 		return nil, fmt.Errorf("consigliere: reading models response: %w", err)
 	}
@@ -264,7 +263,7 @@ func ListOllamaNativeModels(ctx context.Context, baseURL string, client *http.Cl
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readBody(resp)
 	if err != nil {
 		return nil, fmt.Errorf("consigliere: reading Ollama tags response: %w", err)
 	}

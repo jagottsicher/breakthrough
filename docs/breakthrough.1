@@ -6,7 +6,7 @@ breakthrough, brk \- POSIX-friendly, window/menu-based TUI file manager
 [\fB\-\-debug\fR] [\fIPATH\fR]
 .br
 .B breakthrough
-\fB\-\-version\fR | \fB\-v\fR
+\fB\-\-version\fR | \fB\-v\fR | \fB\-\-help\fR | \fB\-h\fR
 .SH DESCRIPTION
 .B breakthrough
 is a terminal file manager for Linux system administration, sysops, and
@@ -24,8 +24,8 @@ useful than a reimplementation.
 .B brk
 is a short alias for
 .BR breakthrough ,
-installed alongside it by the .deb/.rpm packages, and takes the same
-arguments.
+installed alongside it by the .deb/.rpm packages and the Homebrew
+formula, and takes the same arguments.
 .PP
 Run with no arguments, it opens in the current working directory.
 Everything else \-\- keybindings, panels, Look/Edit, archive browsing,
@@ -47,6 +47,10 @@ session.
 .BR \-\-version ", " \-v
 Print the version, commit, build date, and builder, then exit without
 starting the TUI.
+.TP
+.BR \-\-help ", " \-h
+Print a short usage summary, then exit without starting the TUI. Any
+other option is refused with the same summary and exit status 2.
 .TP
 .B \-\-debug
 Redirect this process's own stderr \-\- including an uncaught panic and

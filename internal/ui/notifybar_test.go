@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -123,5 +124,42 @@ func TestAutoHideNotifyToastLeavesANewerUnrelatedNoticeAlone(t *testing.T) {
 
 	if !notifyToastVisible(r) {
 		t.Error("autoHideNotifyToast hid a newer, unrelated notice using a stale generation")
+	}
+}
+
+// TestNotifyToastLeavesKeyboardFocusAlone covers a paste that fails: its
+// error dialog and its toast appear together, and the toast used to take
+// the keyboard with it, leaving a dialog that ignored Escape and Enter.
+// The same went for anything being typed while a background job finished,
+// both when the toast appeared and when it went away again.
+func TestNotifyToastLeavesKeyboardFocusAlone(t *testing.T) {
+	app := tview.NewApplication()
+	r, err := NewRoot(app, fixtureDir(t))
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	app.SetRoot(r, true)
+
+	for name, focus := range map[string]func() tview.Primitive{
+		"error dialog": func() tview.Primitive {
+			r.showError(errors.New("paste failed"))
+			return r.errorView
+		},
+		"command line": func() tview.Primitive {
+			r.closeAllOverlays()
+			app.SetFocus(r.bashLine)
+			return r.bashLine
+		},
+	} {
+		want := focus()
+
+		r.notify.Push(notify.LevelError, notify.CategoryPaste, "paste failed")
+		if got := app.GetFocus(); got != want {
+			t.Errorf("%s: focus moved to %T when the toast appeared", name, got)
+		}
+		r.autoHideNotifyToast(r.notifyGeneration)
+		if got := app.GetFocus(); got != want {
+			t.Errorf("%s: focus moved to %T when the toast disappeared", name, got)
+		}
 	}
 }

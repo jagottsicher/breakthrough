@@ -199,7 +199,7 @@ func (r *Root) renderMounts() {
 		row := i + 1
 
 		r.mounts.Table.SetCell(row, mountsColTarget,
-			tview.NewTableCell(padRight(m.Target, mountsColumnWidth(mountsColTarget))).
+			tview.NewTableCell(padRight(tview.Escape(m.Target), mountsColumnWidth(mountsColTarget))).
 				SetTextColor(r.theme.Text).SetSelectable(true))
 		// statusGlyphText, not checkboxText — bind/persistent are plain
 		// facts about the mount this screen can't change, not a
@@ -219,10 +219,10 @@ func (r *Root) renderMounts() {
 			tview.NewTableCell(padRight(m.Fstype, mountsColumnWidth(mountsColFstype))).
 				SetTextColor(r.theme.PlaceholderText).SetSelectable(true))
 		r.mounts.Table.SetCell(row, mountsColSource,
-			tview.NewTableCell(padRight(m.Source, mountsColumnWidth(mountsColSource))).
+			tview.NewTableCell(padRight(tview.Escape(m.Source), mountsColumnWidth(mountsColSource))).
 				SetTextColor(r.theme.Text).SetSelectable(true))
 		r.mounts.Table.SetCell(row, mountsColOptions,
-			tview.NewTableCell(m.Options).
+			tview.NewTableCell(tview.Escape(m.Options)).
 				SetTextColor(r.theme.PlaceholderText).SetSelectable(true))
 	}
 

@@ -45,7 +45,7 @@ func writeTarMembers(t *testing.T, w io.Writer, members []tarMember) {
 // makePlainTarContentFixture writes dir/name as an uncompressed tar
 // with real member content (see writeTarMembers) — via the archive/tar
 // stdlib, no real tar binary needed to build the fixture, only to read
-// it back later (see searchOneTarContent/listArchiveMembers), the same
+// it back later (see walkArchive), the same
 // split makeTarGzFixture's own doc comment (archive_test.go) already
 // explains.
 func makePlainTarContentFixture(t *testing.T, dir, name string, members []tarMember) string {
@@ -108,7 +108,6 @@ func compressTarFixture(t *testing.T, dir, name, tool string, members []tarMembe
 
 func TestRunIncludeCompressedFindsMatchInsidePlainTarMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "grep")
 	dir := t.TempDir()
 	tarPath := makePlainTarContentFixture(t, dir, "backup.tar", []tarMember{
@@ -133,7 +132,6 @@ func TestRunIncludeCompressedFindsMatchInsidePlainTarMember(t *testing.T) {
 
 func TestRunIncludeCompressedFindsMatchInsideTarGzMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "gzip")
 	requireTool(t, "grep")
 	dir := t.TempDir()
@@ -158,7 +156,6 @@ func TestRunIncludeCompressedFindsMatchInsideTarGzMember(t *testing.T) {
 
 func TestRunIncludeCompressedFindsMatchInsideTarBz2Member(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "bzip2")
 	requireTool(t, "grep")
 	dir := t.TempDir()
@@ -180,7 +177,6 @@ func TestRunIncludeCompressedFindsMatchInsideTarBz2Member(t *testing.T) {
 
 func TestRunIncludeCompressedFindsMatchInsideTarXzMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "xz")
 	requireTool(t, "grep")
 	dir := t.TempDir()
@@ -205,7 +201,6 @@ func TestRunIncludeCompressedFindsMatchInsideTarXzMember(t *testing.T) {
 // member in the archive.
 func TestRunIncludeCompressedTarSkipsNonMatchingMembers(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "grep")
 	dir := t.TempDir()
 	makePlainTarContentFixture(t, dir, "backup.tar", []tarMember{
@@ -233,7 +228,6 @@ func TestRunIncludeCompressedTarSkipsNonMatchingMembers(t *testing.T) {
 // tar archive at all.
 func TestRunIncludeCompressedOffLeavesTarUnopened(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	dir := t.TempDir()
 	makePlainTarContentFixture(t, dir, "backup.tar", []tarMember{
 		{"a.txt", "ERROR: boom\n"},
@@ -252,15 +246,10 @@ func TestRunIncludeCompressedOffLeavesTarUnopened(t *testing.T) {
 }
 
 // TestRunIncludeCompressedDoesNotDuplicateZipContentMatches pins that a
-// .zip candidate is never handed to the tar path too (see
-// searchTarMembersContent's own doc comment on why: ContentZip/zipgrep
-// already covers it) — a directory with both a matching .zip and a
-// matching .tar.gz should report exactly one match per archive, not an
-// extra duplicate for the zip.
+// directory with both a matching .zip and a matching .tar.gz reports
+// exactly one match per archive, each naming the member it is in.
 func TestRunIncludeCompressedDoesNotDuplicateZipContentMatches(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zipgrep")
-	requireTool(t, "tar")
 	requireTool(t, "gzip")
 	dir := t.TempDir()
 	makeZipContentFixture(t, dir, "docs.zip", "notes.txt", "ERROR: from zip\n")
@@ -277,6 +266,11 @@ func TestRunIncludeCompressedDoesNotDuplicateZipContentMatches(t *testing.T) {
 	got := collectResults(t, results, errs)
 	if len(got) != 2 {
 		t.Fatalf("got %d results, want exactly 2 (one per archive, no zip duplicate): %+v", len(got), got)
+	}
+	for _, r := range got {
+		if r.ArchiveMember != "notes.txt" {
+			t.Errorf("got %+v, want ArchiveMember notes.txt", r)
+		}
 	}
 }
 
@@ -307,56 +301,6 @@ func makeZipContentFixture(t *testing.T, dir, name, member, content string) stri
 		t.Fatal(err)
 	}
 	return path
-}
-
-func TestMaterializePlainTarReturnsPathUnchangedForPlainTar(t *testing.T) {
-	dir := t.TempDir()
-	tarPath := makePlainTarContentFixture(t, dir, "backup.tar", []tarMember{{"a.txt", "hi\n"}})
-
-	plainPath, cleanup, err := materializePlainTar(context.Background(), tarPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-
-	if plainPath != tarPath {
-		t.Errorf("plainPath = %q, want the original path %q unchanged (no decompression needed for plain .tar)", plainPath, tarPath)
-	}
-	// cleanup on the "already plain" path must never remove the real
-	// archive itself.
-	cleanup()
-	if _, err := os.Stat(tarPath); err != nil {
-		t.Errorf("original archive should still exist after cleanup: %v", err)
-	}
-}
-
-func TestMaterializePlainTarDecompressesGzipToTempFile(t *testing.T) {
-	requireTool(t, "gzip")
-	dir := t.TempDir()
-	members := []tarMember{{"a.txt", "hello from a member\n"}}
-	tarPath := makeTarGzContentFixture(t, dir, "backup.tar.gz", members)
-
-	plainPath, cleanup, err := materializePlainTar(context.Background(), tarPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-
-	if plainPath == tarPath {
-		t.Fatal("plainPath should be a different (temp) file for a compressed archive, not the .tar.gz itself")
-	}
-	data, err := os.ReadFile(plainPath)
-	if err != nil {
-		t.Fatalf("temp file should be readable: %v", err)
-	}
-	if !bytes.Contains(data, []byte("hello from a member")) {
-		t.Error("decompressed temp file doesn't contain the member's own real content")
-	}
-
-	cleanup()
-	if _, err := os.Stat(plainPath); !os.IsNotExist(err) {
-		t.Errorf("cleanup should have removed the temp file, stat err = %v", err)
-	}
 }
 
 // makeZipContentFixtureMulti is makeZipContentFixture's own multi-member
@@ -397,7 +341,6 @@ func makeZipContentFixtureMulti(t *testing.T, dir, name string, members []tarMem
 // name matches NamePattern is both listed and grepped.
 func TestRunNamePatternNarrowedFindsMatchInTarMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	requireTool(t, "grep")
 	dir := t.TempDir()
 	tarPath := makePlainTarContentFixture(t, dir, "etc.tar", []tarMember{
@@ -428,10 +371,9 @@ func TestRunNamePatternNarrowedFindsMatchInTarMember(t *testing.T) {
 
 // TestRunNamePatternNarrowedFindsMatchInZipMember is
 // TestRunNamePatternNarrowedFindsMatchInTarMember's own zip counterpart
-// — via grepZipMember/unzip -p rather than the tar pipeline.
+// — read by walkZip rather than walkTar.
 func TestRunNamePatternNarrowedFindsMatchInZipMember(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "unzip")
 	requireTool(t, "grep")
 	dir := t.TempDir()
 	zipPath := makeZipContentFixtureMulti(t, dir, "etc.zip", []tarMember{
@@ -466,7 +408,6 @@ func TestRunNamePatternNarrowedFindsMatchInZipMember(t *testing.T) {
 // checkbox, must not open any archive at all.
 func TestRunNamePatternNarrowedOffLeavesArchivesUnopened(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "tar")
 	dir := t.TempDir()
 	makePlainTarContentFixture(t, dir, "etc.tar", []tarMember{
 		{"etc/fstab", "Leere Zeile folgt\n"},
@@ -487,25 +428,5 @@ func TestRunNamePatternNarrowedOffLeavesArchivesUnopened(t *testing.T) {
 	got := collectResults(t, results, errs)
 	if len(got) != 0 {
 		t.Errorf("got %+v, want no results with IncludeCompressed off", got)
-	}
-}
-
-func TestParseGrepStdinLine(t *testing.T) {
-	tests := []struct {
-		line     string
-		wantLine int
-		wantText string
-		wantOK   bool
-	}{
-		{"3:some matching text", 3, "some matching text", true},
-		{"1:text with: an extra colon", 1, "text with: an extra colon", true},
-		{"no colon at all", 0, "", false},
-		{"not-a-number:text", 0, "", false},
-	}
-	for _, tt := range tests {
-		line, text, ok := parseGrepStdinLine(tt.line)
-		if ok != tt.wantOK || (ok && (line != tt.wantLine || text != tt.wantText)) {
-			t.Errorf("parseGrepStdinLine(%q) = (%d, %q, %v), want (%d, %q, %v)", tt.line, line, text, ok, tt.wantLine, tt.wantText, tt.wantOK)
-		}
 	}
 }

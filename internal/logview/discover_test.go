@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -323,5 +324,35 @@ func TestOpenDecompressesBzip2(t *testing.T) {
 	}
 	if string(data) != "hello from bzip2\n" {
 		t.Errorf("data = %q", data)
+	}
+}
+
+// TestDiscoverOrdersRotationsNewestFirst: ".10" used to come before ".2",
+// and dated files oldest first — which also made the oldest one count as
+// the family's current file.
+func TestDiscoverOrdersRotationsNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	want := []string{
+		"a.log", "a.log.1", "a.log.2.gz", "a.log.10.gz",
+		"b.log-20260901", "b.log-20260801.gz", "b.log-20260101.gz",
+		"c.log.20260901", "c.log.20260101",
+	}
+	for _, name := range slices.Backward(want) {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groups, err := Discover(LocalFileSource{}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, g := range groups {
+		for _, f := range g.Files {
+			got = append(got, filepath.Base(f.Path))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }

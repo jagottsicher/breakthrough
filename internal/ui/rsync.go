@@ -221,7 +221,7 @@ func (r *Root) openRsyncTabPicker(field *tview.InputField, def *rsyncFieldDefaul
 // than reusing that function directly, which only ever shows the bare
 // path.
 func rsyncTabPickerLabel(i int, text string) string {
-	return fmt.Sprintf("%2d  %s", i+1, shortenPathLeft(text, tabSwitcherMaxPathWidth))
+	return fmt.Sprintf("%2d  %s", i+1, tview.Escape(shortenPathLeft(text, tabSwitcherMaxPathWidth)))
 }
 
 // rsyncFieldDefault records exactly what defaultRsyncSource/
@@ -395,12 +395,12 @@ func (r *Root) resetRsyncForm() {
 	// the same shape Duplicate's own settings already have (see
 	// runRsync/runRsyncBackground's own doc comment): whatever
 	// combination Rsync last actually ran with becomes the new starting
-	// point here.
+	// point here. Except --delete, which always starts off.
 	r.rsync.Flags = map[string]bool{
 		rsyncLabelCopyContents: r.settings.RsyncCopyContents,
 		rsyncLabelArchive:      r.settings.RsyncArchive,
 		rsyncLabelCompress:     r.settings.RsyncCompress,
-		rsyncLabelDelete:       r.settings.RsyncDelete,
+		rsyncLabelDelete:       false,
 		rsyncLabelDryRun:       r.settings.RsyncDryRun,
 	}
 	r.rsync.FlagsList.Clear()
@@ -748,7 +748,7 @@ func (r *Root) renderRsyncPreview() {
 		return
 	}
 	job := r.currentRsyncJob()
-	command := job.Command()
+	command := tview.Escape(job.Command()) // what is shown has to be exactly what runs
 	if job.Delete {
 		command = strings.Replace(command, "'--delete'", "["+colorTag(r.theme.WarningText)+"]'--delete'[-]", 1)
 	}
@@ -818,16 +818,19 @@ func (r *Root) runRsync() {
 		r.showError(fmt.Errorf("rsync: both Source and Destination are required"))
 		return
 	}
-	r.persistRsyncFlags()
-	r.hideOverlay()
-	r.runShellCommandFullScreen(job.Command(), activitylog.CategoryRsync)
+	r.confirmRsyncDelete(job, func() {
+		r.persistRsyncFlags()
+		r.hideOverlay()
+		r.runShellCommandFullScreen(job.Command(), activitylog.CategoryRsync)
+	})
 }
 
 // persistRsyncFlags writes rsync.Flags back to settings, self-adapting
 // the same way applyDuplicateSelection already does for Duplicate: both
 // runRsync and runRsyncBackground call this once Source/Destination
 // have actually validated, so an aborted attempt never overwrites a
-// previous, real default.
+// previous, real default. --delete is left out on purpose: it is the one
+// flag that destroys data, so each run has to ask for it anew.
 func (r *Root) persistRsyncFlags() {
 	apply := func(key, label string) {
 		if opt, ok := optionSpecByKey(key); ok {
@@ -837,7 +840,6 @@ func (r *Root) persistRsyncFlags() {
 	apply("rsync_copy_contents", rsyncLabelCopyContents)
 	apply("rsync_archive", rsyncLabelArchive)
 	apply("rsync_compress", rsyncLabelCompress)
-	apply("rsync_delete", rsyncLabelDelete)
 	apply("rsync_dry_run", rsyncLabelDryRun)
 }
 
@@ -861,9 +863,40 @@ func (r *Root) runRsyncBackground() {
 		r.showError(err)
 		return
 	}
-	r.persistRsyncFlags()
-	r.hideOverlay()
-	r.startRsyncBackground(job, rsyncEndpointBase(job.Source)+" → "+rsyncEndpointBase(job.Destination))
+	r.confirmRsyncDelete(job, func() {
+		r.persistRsyncFlags()
+		r.hideOverlay()
+		r.startRsyncBackground(job, rsyncEndpointBase(job.Source)+" → "+rsyncEndpointBase(job.Destination))
+	})
+}
+
+// confirmRsyncDelete calls run right away, unless job would really delete
+// files at the destination — then it asks first, Cancel preselected, and
+// cancelling returns to the form.
+func (r *Root) confirmRsyncDelete(job rsync.Job, run func()) {
+	if !rsyncDeletesFiles(job) {
+		run()
+		return
+	}
+	r.openConfirm(
+		fmt.Sprintf("Delete everything in %s that is not in the source?", job.Destination),
+		"Yes, run with --delete", run)
+}
+
+// rsyncDeletesFiles reports whether job removes files at the destination:
+// --delete (or one of its variants, typed into Extra flags) without a dry
+// run.
+func rsyncDeletesFiles(job rsync.Job) bool {
+	deletes, dryRun := job.Delete, job.DryRun
+	for _, arg := range strings.Fields(job.ExtraArgs) {
+		switch {
+		case arg == "--del", strings.HasPrefix(arg, "--delete"):
+			deletes = true
+		case arg == "-n", arg == "--dry-run":
+			dryRun = true
+		}
+	}
+	return deletes && !dryRun
 }
 
 // refuseBackgroundPasswordAuth is runRsyncBackground's own safety check

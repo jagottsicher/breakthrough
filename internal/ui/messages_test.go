@@ -305,3 +305,18 @@ func TestOpenMessagesShowsAPlaceholderWhenEmpty(t *testing.T) {
 		t.Error("messagesTable has no rows at all, want at least the placeholder")
 	}
 }
+
+// TestMessagesAndToastShowBracketsLiterally: see
+// TestActivityLogShowsBracketsLiterally.
+func TestMessagesAndToastShowBracketsLiterally(t *testing.T) {
+	r := newTestRootForMessages(t, 0)
+	const text = "a[red].jpg" // short enough not to be truncated
+	r.notify.Push(notify.LevelSuccess, notify.CategoryRsync, text)
+	r.openMessages()
+	if got, want := r.messagesTable.GetCell(1, messagesColMessage).Text, tview.Escape(text); got != want {
+		t.Errorf("Message cell = %q, want %q", got, want)
+	}
+	if got := r.notifyBar.GetText(true); !strings.Contains(got, text) {
+		t.Errorf("toast shows %q, want it to contain %q", got, text)
+	}
+}

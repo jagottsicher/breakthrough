@@ -84,35 +84,10 @@ func TestZipCompressCommandBuildsTheRealZipInvocation(t *testing.T) {
 	}
 }
 
-// TestTarGzCompressAndExtractCommandsPipeThroughGzipExplicitly pins the
-// one design choice this whole format family depends on: never tar's
-// own bundled "-z", always an explicit pipe through the real gzip
-// binary — see archiveFormats' own doc comment for why (portable across
-// GNU tar and bsdtar alike, and lets checkTools name gzip specifically
-// if it's what's missing).
-func TestTarGzCompressAndExtractCommandsPipeThroughGzipExplicitly(t *testing.T) {
-	format, ok := archiveFormatFor("x.tar.gz")
-	if !ok {
-		t.Fatal("archiveFormatFor(x.tar.gz) should match")
-	}
-	gotCompress := format.compress("'out.tar.gz'", []string{"'a.txt'"})
-	wantCompress := "tar -cf - 'a.txt' | gzip > 'out.tar.gz'"
-	if gotCompress != wantCompress {
-		t.Errorf("compress command = %q, want %q", gotCompress, wantCompress)
-	}
-
-	gotExtract := format.extract("'x.tar.gz'", "'/dest'")
-	wantExtract := "gzip -dc 'x.tar.gz' | tar -x -C '/dest'"
-	if gotExtract != wantExtract {
-		t.Errorf("extract command = %q, want %q", gotExtract, wantExtract)
-	}
-}
-
 // TestCompressAndExtractCommandsForEveryRemainingArchiveFormat closes
-// the gap TestZipCompressCommandBuildsTheRealZipInvocation/
-// TestTarGzCompressAndExtractCommandsPipeThroughGzipExplicitly left:
-// zip and tar.gz each had their own dedicated command-string test, but
-// plain tar, tar.bz2, tar.xz, and tar.zst never did — a real,
+// the gap TestZipCompressCommandBuildsTheRealZipInvocation left: zip had
+// its own dedicated command-string test, but the tar family never did —
+// a real,
 // reproducible bug in any one of these would silently create garbage
 // archives or corrupt filenames, exactly like the zip test's own doc
 // comment already warns, and this table is what actually pins that for
@@ -123,9 +98,10 @@ func TestCompressAndExtractCommandsForEveryRemainingArchiveFormat(t *testing.T) 
 		path, wantCompress, wantExtract string
 	}{
 		{"x.tar", "tar -cf 'out.tar' 'a.txt'", "tar -xf 'x.tar' -C '/dest'"},
-		{"x.tar.bz2", "tar -cf - 'a.txt' | bzip2 > 'out.tar.bz2'", "bzip2 -dc 'x.tar.bz2' | tar -x -C '/dest'"},
-		{"x.tar.xz", "tar -cf - 'a.txt' | xz > 'out.tar.xz'", "xz -dc 'x.tar.xz' | tar -x -C '/dest'"},
-		{"x.tar.zst", "tar -cf - 'a.txt' | zstd > 'out.tar.zst'", "zstd -dc 'x.tar.zst' | tar -x -C '/dest'"},
+		{"x.tar.gz", pipedCompress("gzip", "'out.tar.gz'", []string{"'a.txt'"}), pipedExtract("gzip", "'x.tar.gz'", "'/dest'")},
+		{"x.tar.bz2", pipedCompress("bzip2", "'out.tar.bz2'", []string{"'a.txt'"}), pipedExtract("bzip2", "'x.tar.bz2'", "'/dest'")},
+		{"x.tar.xz", pipedCompress("xz", "'out.tar.xz'", []string{"'a.txt'"}), pipedExtract("xz", "'x.tar.xz'", "'/dest'")},
+		{"x.tar.zst", pipedCompress("zstd", "'out.tar.zst'", []string{"'a.txt'"}), pipedExtract("zstd", "'x.tar.zst'", "'/dest'")},
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {
@@ -357,7 +333,7 @@ func TestCompressTargetNameUsesTheBaseNameOtherwise(t *testing.T) {
 // Panel.CurrentRowPath) and running Compress must build a command zip
 // can actually satisfy — inspected on the started *exec.Cmd's own Args
 // rather than waited out to completion, the same restraint
-// TestReallyStartCompressJobRunsInThePanelsOwnDirectory already takes
+// TestReallyStartCompressJobRunsInItsWorkDir already takes
 // in compressjob_test.go (calling Wait here too would race the
 // background job's own goroutine, which already calls it — see that
 // test's own doc comment).
@@ -730,7 +706,7 @@ func TestUploadExtractedTreeUploadsEveryTopLevelEntryAndRemovesTempDir(t *testin
 	destPanel := &Panel{path: "/remote/dest", remote: remote, remoteConn: remotefs.Connection{Host: "example.com"}}
 	remote.entries["/remote/dest"] = nil
 
-	if err := uploadExtractedTree(tempDir, destPanel); err != nil {
+	if _, err := uploadExtractedTree(tempDir, destPanel); err != nil {
 		t.Fatalf("uploadExtractedTree: %v", err)
 	}
 
@@ -766,7 +742,7 @@ func TestUploadExtractedTreeRefusesBeforeUploadingAnythingOnAnyConflict(t *testi
 	remote.entries["/remote/dest"] = []fsops.Entry{{Name: "b.txt", Type: fsops.TypeFile}}
 	remote.content = map[string][]byte{"/remote/dest/b.txt": []byte("already there")}
 
-	err := uploadExtractedTree(tempDir, destPanel)
+	_, err := uploadExtractedTree(tempDir, destPanel)
 
 	if err == nil {
 		t.Fatal("uploadExtractedTree should refuse when any top-level entry already exists remotely")

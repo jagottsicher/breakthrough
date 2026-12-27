@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -30,12 +31,13 @@ func Available() bool {
 // with no working tree anywhere above it; err is reserved for git
 // itself failing to run at all.
 func Root(ctx context.Context, dir string) (root string, inRepo bool, err error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	cmd := gitCmd(ctx, dir, "rev-parse", "--show-toplevel")
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // the message below is translated otherwise
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	if runErr := cmd.Run(); runErr != nil {
+	if runErr := runCmd(cmd); runErr != nil {
 		if ctx.Err() != nil {
 			return "", false, ctx.Err()
 		}
@@ -99,12 +101,12 @@ type Status struct {
 // instead of two separate ones, either of which would corrupt the
 // parse below.
 func Fetch(ctx context.Context, root string) (Status, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "status", "--porcelain=v2", "--branch", "--ignore-submodules", "-z")
+	cmd := gitCmd(ctx, root, "status", "--porcelain=v2", "--branch", "--ignore-submodules", "-z")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return Status{}, ctx.Err()
 		}

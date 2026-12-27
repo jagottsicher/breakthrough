@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -27,11 +27,11 @@ type Stash struct {
 // repository with no commits yet) — `git stash list` simply succeeds
 // with no output, so there's no equivalent special case needed.
 func StashList(ctx context.Context, root string) ([]Stash, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "stash", "list", "--format=%gd%x00%s")
+	cmd := gitCmd(ctx, root, "stash", "list", "--format=%gd%x00%s")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -122,11 +122,11 @@ func StashPop(ctx context.Context, root, ref string) error {
 // per-file "diff --git" header tracking applies unchanged to a stash
 // spanning several files, exactly as it already does for a commit).
 func StashDiff(ctx context.Context, root, ref string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "stash", "show", "-p", ref)
+	cmd := gitCmd(ctx, root, slices.Concat([]string{"stash", "show", "-p"}, plainDiff, []string{ref})...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

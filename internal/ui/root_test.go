@@ -898,7 +898,7 @@ func TestChownTextFallbackNoopToOwnUser(t *testing.T) {
 	}
 	r.target = path
 
-	r.openChownTextFallback(path)
+	r.openChownTextFallback([]string{path})
 	r.prompt.SetText(fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
 	r.finishPrompt(tcell.KeyEnter)
 
@@ -933,7 +933,7 @@ func TestApplyChownRefreshesDetailsShowingSameFile(t *testing.T) {
 	// comment) regardless of what the fresh stat comes back as, can.
 	r.detailsMetadataState = "stale-marker"
 
-	r.applyChown(path, os.Getuid(), os.Getgid())
+	r.applyChown([]string{path}, os.Getuid(), os.Getgid())
 
 	if r.detailsTarget != path {
 		t.Fatalf("detailsTarget changed unexpectedly to %q", r.detailsTarget)
@@ -952,7 +952,7 @@ func TestApplyChownLogsAnAction(t *testing.T) {
 	}
 	readLog := attachTestActivityLog(t, r)
 
-	r.applyChown(path, os.Getuid(), os.Getgid())
+	r.applyChown([]string{path}, os.Getuid(), os.Getgid())
 
 	got := readLog()
 	want := fmt.Sprintf("changed owner/group of %q to %d:%d", path, os.Getuid(), os.Getgid())
@@ -970,7 +970,7 @@ func TestApplyChownLogsAnErrorForAMissingTarget(t *testing.T) {
 	}
 	readLog := attachTestActivityLog(t, r)
 
-	r.applyChown(missing, os.Getuid(), os.Getgid())
+	r.applyChown([]string{missing}, os.Getuid(), os.Getgid())
 
 	got := readLog()
 	if !strings.Contains(got, string(activitylog.CategoryPermissions)) {

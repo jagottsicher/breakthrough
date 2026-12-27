@@ -150,3 +150,90 @@ func TestNFTAddRuleCommandRefusesRatherThanGuess(t *testing.T) {
 		t.Errorf("error = %q, want it to name nftables specifically", err.Error())
 	}
 }
+
+// nftInput builds a ruleset whose single input chain holds one rule per
+// given expr list.
+func nftInput(exprs ...string) []byte {
+	var b strings.Builder
+	b.WriteString(`{"nftables":[{"chain":{"family":"inet","table":"t","name":"in","type":"filter","hook":"input"}}`)
+	for _, e := range exprs {
+		b.WriteString(`,{"rule":{"family":"inet","table":"t","chain":"in","expr":[` + e + `]}}`)
+	}
+	b.WriteString("]}")
+	return []byte(b.String())
+}
+
+// TestParseNFTRulesetRealMatchShapes covers ordinary match shapes that used
+// to make the whole ruleset unreadable, or come out as a different rule.
+func TestParseNFTRulesetRealMatchShapes(t *testing.T) {
+	const accept = `,{"accept":null}`
+	cases := []struct {
+		name, expr string
+		want       []Rule
+	}{
+		{"ct state", `{"match":{"op":"in","left":{"ct":{"key":"state"}},"right":["established","related"]}}` + accept,
+			[]Rule{{State: "established,related"}}},
+		{"l4proto set", `{"match":{"op":"==","left":{"meta":{"key":"l4proto"}},"right":{"set":["tcp","udp"]}}},{"match":{"op":"==","left":{"payload":{"protocol":"th","field":"dport"}},"right":53}}` + accept,
+			[]Rule{{PortFrom: 53, PortTo: 53, Partial: true}}},
+		{"ports and ranges mixed", `{"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"dport"}},"right":{"set":[80,{"range":[8000,8010]}]}}}` + accept,
+			[]Rule{{Protocol: "tcp", PortFrom: 80, PortTo: 80}, {Protocol: "tcp", PortFrom: 8000, PortTo: 8010}}},
+		{"named set", `{"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"dport"}},"right":"@ports"}}` + accept,
+			[]Rule{{Protocol: "tcp", Partial: true}}},
+		{"address set", `{"match":{"op":"==","left":{"payload":{"protocol":"ip","field":"saddr"}},"right":{"set":["10.0.0.1","10.0.0.2"]}}}` + accept,
+			[]Rule{{Family: "ip", Partial: true}}},
+		{"negation", `{"match":{"op":"!=","left":{"meta":{"key":"iifname"}},"right":"eth0"}}` + accept,
+			[]Rule{{Partial: true}}},
+		{"source port", `{"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"sport"}},"right":22}}` + accept,
+			[]Rule{{Partial: true}}},
+		{"jump", `{"jump":{"target":"docker"}}`, []Rule{{Action: ActionOther, Partial: true}}},
+		{"rate limit", `{"limit":{"rate":3,"per":"minute"}}` + accept, []Rule{{Partial: true}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rules, err := ParseNFTRuleset(nftInput(c.expr))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rules) != len(c.want) {
+				t.Fatalf("got %d rules, want %d: %+v", len(rules), len(c.want), rules)
+			}
+			for i, got := range rules {
+				want := c.want[i]
+				want.Order, want.Backend, want.Chain, want.Raw = i+1, BackendNFTables, "in", got.Raw
+				if got != want {
+					t.Errorf("got  %+v\nwant %+v", got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestParseNFTRulesetSeveralChainsOnOneHook: an accept in one base chain
+// doesn't stop the next one from dropping the packet.
+func TestParseNFTRulesetSeveralChainsOnOneHook(t *testing.T) {
+	const ruleset = `{"nftables":[
+		{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input"}},
+		{"chain":{"family":"ip6","table":"filter","name":"INPUT","type":"filter","hook":"input"}},
+		{"chain":{"family":"ip","table":"nat","name":"INPUT","type":"nat","hook":"input"}},
+		{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"accept":null}]}},
+		{"rule":{"family":"ip6","table":"filter","chain":"INPUT","expr":[{"drop":null}]}},
+		{"rule":{"family":"ip","table":"nat","chain":"INPUT","expr":[{"accept":null}]}}
+	]}`
+	rules, err := ParseNFTRuleset([]byte(ruleset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != 2 || rules[0].Family != "ip" || rules[1].Family != "ip6" {
+		t.Fatalf("got %+v, want one IPv4 and one IPv6 filter rule, no nat rule", rules)
+	}
+	if rules[0].Partial {
+		t.Error("the IPv4 accept is final: the only other chain sees IPv6 alone")
+	}
+	rules, err = ParseNFTRuleset([]byte(strings.ReplaceAll(ruleset, `"ip6"`, `"inet"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rules[0].Partial {
+		t.Error("an accept followed by another chain on the same hook is not final")
+	}
+}

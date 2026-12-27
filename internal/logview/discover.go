@@ -105,11 +105,7 @@ var supportedCompressedExts = map[string]bool{"gz": true, "xz": true, "zst": tru
 // when the active panel is connected — see FileSource's own doc
 // comment) and groups them into logrotate families by familyBase.
 // Groups are sorted by Base, and each group's own Files newest-
-// rotation-first — a file with a numeric or dateext suffix sorts
-// after the bare file, lowest suffix first, by a plain string
-// comparison of the stripped suffix (good enough for both
-// "access.log.1".."access.log.9" and dateext's 8-digit stamps, which
-// compare correctly as plain strings either way).
+// rotation-first (see rotatedBefore).
 func Discover(source FileSource, dir string) ([]FileGroup, error) {
 	entries, err := source.ReadDir(dir)
 	if err != nil {
@@ -142,22 +138,53 @@ func Discover(source FileSource, dir string) ([]FileGroup, error) {
 	for _, b := range bases {
 		files := groups[b]
 		sort.Slice(files, func(i, j int) bool {
-			return rotationSortKey(files[i].Path) < rotationSortKey(files[j].Path)
+			return rotatedBefore(files[i].Path, files[j].Path)
 		})
 		out = append(out, FileGroup{Base: b, Files: files})
 	}
 	return out, nil
 }
 
-// rotationSortKey is the suffix familyBase stripped off, so sorting by
-// it puts the bare file ("") first, then ".1", ".2", ... in ascending
-// order — plain filepath.Base(path) comparison would instead sort
-// "access.log" after "access.log.1" lexically ('.' < nothing is not
-// how string comparison works here), which is the wrong order.
-func rotationSortKey(p string) string {
+// rotatedBefore orders two files of one family newest first: the bare
+// file, then ".1", ".2", ... ".10" by number, then dated ones ("-20260901")
+// by date, latest first.
+func rotatedBefore(a, b string) bool {
+	classA, stampA := rotationOrder(a)
+	classB, stampB := rotationOrder(b)
+	switch {
+	case classA != classB:
+		return classA < classB
+	case stampA != stampB && classA == rotationDated:
+		return stampA > stampB
+	case stampA != stampB:
+		// Digits without leading zeros: fewer of them is a smaller number.
+		if len(stampA) != len(stampB) {
+			return len(stampA) < len(stampB)
+		}
+		return stampA < stampB
+	default:
+		return a < b // same rotation, compressed and not
+	}
+}
+
+const (
+	rotationLive = iota
+	rotationNumbered
+	rotationDated
+)
+
+// rotationOrder splits p's own rotation suffix into what kind it is and
+// its bare digits.
+func rotationOrder(p string) (class int, stamp string) {
 	name := path.Base(p)
-	base := familyBase(name)
-	return strings.TrimPrefix(name, base)
+	name = reCompressedSuffix.ReplaceAllString(name, "")
+	if s := reDateSuffix.FindString(name); s != "" { // before numeric: ".20260901" is both
+		return rotationDated, s[1:]
+	}
+	if s := reNumericSuffix.FindString(name); s != "" {
+		return rotationNumbered, strings.TrimLeft(s[1:], "0")
+	}
+	return rotationLive, ""
 }
 
 // FilterCompressed returns files unchanged (excluded always 0) when skip

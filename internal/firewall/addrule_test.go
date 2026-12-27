@@ -1,6 +1,12 @@
 package firewall
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+)
 
 func TestRunningOverSSHTrueWhenSSHConnectionSet(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
@@ -169,5 +175,93 @@ func TestPortRangeArgUsesTheGivenSeparatorOnlyForARealRange(t *testing.T) {
 	}
 	if got, want := portRangeArg(6000, 6063, ":"), "6000:6063"; got != want {
 		t.Errorf("portRangeArg(6000, 6063, \":\") = %q, want %q", got, want)
+	}
+}
+
+func TestNewRuleSpecValidateRefusesWhatIsNotAnAddressPortOrInterface(t *testing.T) {
+	for _, spec := range []NewRuleSpec{
+		{Source: "10.0.0.1; id"},
+		{Destination: "$(id)"},
+		{Source: "10.0.0.0/99"},
+		{Source: "10.0.0.1", Destination: "2001:db8::1"},
+		{Interface: "eth0 && id"},
+		{Interface: "-j"},
+		{Interface: "sixteencharacter"},
+		{Protocol: "tcp; id"},
+		{PortFrom: 70000, PortTo: 70000},
+	} {
+		if err := spec.Validate(); err == nil {
+			t.Errorf("Validate(%+v) = nil, want a refusal", spec)
+		}
+	}
+	for _, spec := range []NewRuleSpec{
+		{Source: "10.0.0.1", Destination: "10.0.0.0/8", Interface: "eth0.10"},
+		{Source: "2001:db8::/32", Interface: "br-lan"},
+		{PortFrom: 1, PortTo: 65535},
+	} {
+		if err := spec.Validate(); err != nil {
+			t.Errorf("Validate(%+v) = %v, want nil", spec, err)
+		}
+	}
+}
+
+func TestNewRuleSpecIsSSHRelevantUsesTheSessionsOwnPort(t *testing.T) {
+	spec := NewRuleSpec{PortFrom: 2222, PortTo: 2222}
+	t.Setenv("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 22")
+	if spec.IsSSHRelevant() {
+		t.Error("port 2222 has nothing to do with a session on port 22")
+	}
+	t.Setenv("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 2222")
+	if !spec.IsSSHRelevant() {
+		t.Error("port 2222 is what this very session came in on")
+	}
+	if !denySSH.IsSSHRelevant() {
+		t.Error("port 22 stays relevant either way")
+	}
+}
+
+func TestNewRuleSpecSameMatch(t *testing.T) {
+	reject := denySSH
+	reject.Action = ActionReject
+	reject.Source = "0.0.0.0/0"
+	if !denySSH.SameMatch(reject) {
+		t.Error("two rules differing only in their action should be the same match")
+	}
+	other := denySSH
+	other.Source = "10.0.0.1"
+	if denySSH.SameMatch(other) {
+		t.Error("a different source is a different match")
+	}
+}
+
+// TestRunningOverSSHUnderSudo: sudo strips SSH_CONNECTION from what it
+// runs, but the shell it was typed into still has it.
+func TestRunningOverSSHUnderSudo(t *testing.T) {
+	t.Setenv("SSH_CONNECTION", "")
+	t.Setenv("SSH_TTY", "")
+	orig := procDir
+	t.Cleanup(func() { procDir = orig })
+	procDir = t.TempDir()
+	sudo := filepath.Join(procDir, strconv.Itoa(os.Getppid()))
+	shell := filepath.Join(procDir, "4242")
+	for _, dir := range []string{sudo, shell} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(sudo, "environ"), "TERM=xterm\x00", 0o600)
+	writeFile(t, filepath.Join(sudo, "status"), "Name:\tsudo\nPPid:\t4242\n", 0o600)
+	writeFile(t, filepath.Join(shell, "environ"), "A=b\x00SSH_CONNECTION=10.0.0.1 5 10.0.0.2 2222\x00", 0o600)
+
+	t.Setenv("SUDO_USER", "")
+	if RunningOverSSH() {
+		t.Error("without sudo the own environment is the whole answer")
+	}
+	t.Setenv("SUDO_USER", "someone")
+	if !RunningOverSSH() {
+		t.Error("RunningOverSSH() = false under sudo inside an SSH session")
+	}
+	if got := sshPorts(); !slices.Equal(got, []int{22, 2222}) {
+		t.Errorf("sshPorts() = %v, want [22 2222]", got)
 	}
 }

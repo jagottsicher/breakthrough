@@ -76,7 +76,7 @@ func TestParseAllGenericCommaMilliseconds(t *testing.T) {
 	if entries[0].Level != LevelError || entries[0].Message != "database connection timeout" {
 		t.Errorf("entries[0] = %+v", entries[0])
 	}
-	wantTime := time.Date(2026, 10, 7, 16, 4, 23, 123000000, time.UTC)
+	wantTime := time.Date(2026, 10, 7, 16, 4, 23, 123000000, time.Local)
 	if !entries[0].Time.Equal(wantTime) {
 		t.Errorf("entries[0].Time = %v, want %v", entries[0].Time, wantTime)
 	}
@@ -123,7 +123,7 @@ func TestParseAllGenericWithNoLevelAtAll(t *testing.T) {
 	if format != FormatGeneric {
 		t.Fatalf("format = %v, want FormatGeneric", format)
 	}
-	wantTime := time.Date(2026, 9, 30, 20, 5, 33, 0, time.UTC)
+	wantTime := time.Date(2026, 9, 30, 20, 5, 33, 0, time.Local)
 	if !entries[0].Time.Equal(wantTime) {
 		t.Errorf("entries[0].Time = %v, want %v — the timestamp must still be recognized even with no level present", entries[0].Time, wantTime)
 	}
@@ -151,7 +151,7 @@ func TestParseAllGenericWithSlashDate(t *testing.T) {
 	if format != FormatGeneric {
 		t.Fatalf("format = %v, want FormatGeneric", format)
 	}
-	wantTime := time.Date(2023, 12, 31, 22, 33, 22, 756000000, time.UTC)
+	wantTime := time.Date(2023, 12, 31, 22, 33, 22, 756000000, time.Local)
 	if !entries[0].Time.Equal(wantTime) {
 		t.Errorf("entries[0].Time = %v, want %v", entries[0].Time, wantTime)
 	}
@@ -204,7 +204,7 @@ func TestParseAllGenericWithPHPFPMTimestamp(t *testing.T) {
 	if format != FormatGeneric {
 		t.Fatalf("format = %v, want FormatGeneric", format)
 	}
-	wantTime := time.Date(2026, 10, 10, 13, 55, 36, 0, time.UTC)
+	wantTime := time.Date(2026, 10, 10, 13, 55, 36, 0, time.Local)
 	if !entries[0].Time.Equal(wantTime) {
 		t.Errorf("entries[0].Time = %v, want %v", entries[0].Time, wantTime)
 	}
@@ -231,7 +231,7 @@ func TestParseAllGenericWithApacheErrorLogTimestamp(t *testing.T) {
 	if format != FormatGeneric {
 		t.Fatalf("format = %v, want FormatGeneric", format)
 	}
-	wantTime := time.Date(2026, 10, 9, 13, 55, 36, 123456000, time.UTC)
+	wantTime := time.Date(2026, 10, 9, 13, 55, 36, 123456000, time.Local)
 	if !entries[0].Time.Equal(wantTime) {
 		t.Errorf("entries[0].Time = %v, want %v", entries[0].Time, wantTime)
 	}
@@ -352,19 +352,19 @@ func TestParseAllAptHistoryUsesMostRecentStartDate(t *testing.T) {
 		}
 	}
 
-	firstStart := time.Date(2026, 2, 18, 18, 39, 28, 0, time.UTC)
+	firstStart := time.Date(2026, 2, 18, 18, 39, 28, 0, time.Local)
 	if !entries[0].Time.Equal(firstStart) {
 		t.Errorf("entries[0].Time (Start-Date line) = %v, want %v", entries[0].Time, firstStart)
 	}
 	if !entries[1].Time.Equal(firstStart) {
 		t.Errorf("entries[1].Time (Commandline, no timestamp of its own) = %v, want the transaction's own Start-Date %v", entries[1].Time, firstStart)
 	}
-	wantEnd := time.Date(2026, 2, 18, 18, 39, 39, 0, time.UTC)
+	wantEnd := time.Date(2026, 2, 18, 18, 39, 39, 0, time.Local)
 	if !entries[3].Time.Equal(wantEnd) {
 		t.Errorf("entries[3].Time (End-Date line) = %v, want its own %v", entries[3].Time, wantEnd)
 	}
 
-	secondStart := time.Date(2026, 2, 25, 21, 4, 11, 0, time.UTC)
+	secondStart := time.Date(2026, 2, 25, 21, 4, 11, 0, time.Local)
 	if !entries[4].Time.Equal(secondStart) {
 		t.Errorf("entries[4].Time (second Start-Date) = %v, want %v", entries[4].Time, secondStart)
 	}
@@ -375,7 +375,7 @@ func TestParseAllAptHistoryUsesMostRecentStartDate(t *testing.T) {
 
 func TestParseAllRFC3164UsesFallbackYear(t *testing.T) {
 	input := "Oct  7 16:04:22 server kernel: eth0: link down\n"
-	fallback := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	fallback := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 	entries, format, err := ParseAll(strings.NewReader(input), "syslog", fallback)
 	if err != nil {
@@ -466,5 +466,137 @@ func BenchmarkParseAllLargeSyslogFile(b *testing.B) {
 		if len(entries) != lines {
 			b.Fatalf("len(entries) = %d, want %d", len(entries), lines)
 		}
+	}
+}
+
+// withLocalZone pretends this machine is in the given zone for one test.
+func withLocalZone(t *testing.T, zone *time.Location) {
+	t.Helper()
+	original := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = original })
+}
+
+func parseForTest(t *testing.T, input string, modTime time.Time) []Entry {
+	t.Helper()
+	entries, _, err := ParseAll(strings.NewReader(input), "app.log", modTime)
+	if err != nil {
+		t.Fatalf("ParseAll: %v", err)
+	}
+	return entries
+}
+
+// TestParseAllZonelessTimestampsAreLocalTime: they used to be taken for
+// UTC, hours away from the journal and from what the Time filter
+// compares against.
+func TestParseAllZonelessTimestampsAreLocalTime(t *testing.T) {
+	withLocalZone(t, time.FixedZone("EST", -5*3600))
+	modTime := time.Date(2026, 10, 7, 23, 0, 0, 0, time.UTC)
+	for name, input := range map[string]string{
+		"generic":     "2026-10-07 11:59:00 INFO x\n",
+		"syslog":      "Oct  7 11:59:00 host app: x\n",
+		"php":         "[07-Oct-2026 11:59:00] NOTICE: x\n",
+		"apache":      "[Wed Oct 07 11:59:00.000000 2026] [core:error] x\n",
+		"apt":         "Start-Date: 2026-10-07  11:59:00\n",
+		"json":        `{"time":"2026-10-07T11:59:00","msg":"x"}` + "\n",
+		"json in UTC": `{"time":"2026-10-07T16:59:00Z","msg":"x"}` + "\n",
+		"access log":  `h - - [07/Oct/2026:16:59:00 +0000] "GET / HTTP/1.1" 200 1` + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := parseForTest(t, input, modTime)
+			if want := time.Date(2026, 10, 7, 16, 59, 0, 0, time.UTC); !got[0].Time.Equal(want) {
+				t.Errorf("Time = %v, want %v", got[0].Time, want)
+			}
+		})
+	}
+}
+
+func TestParseAllSyslogYearRollover(t *testing.T) {
+	entries := parseForTest(t, "Dec 31 23:59:00 h sshd: old\nJan  2 00:01:00 h sshd: new\n",
+		time.Date(2027, 1, 2, 3, 0, 0, 0, time.Local))
+	if y := entries[0].Time.Year(); y != 2026 {
+		t.Errorf("December line got year %d, want 2026", y)
+	}
+	if y := entries[1].Time.Year(); y != 2027 {
+		t.Errorf("January line got year %d, want 2027", y)
+	}
+
+	// Slightly ahead of the file's own mtime is clock skew, not last year.
+	entries = parseForTest(t, "Jan  2 03:00:05 h sshd: skewed\n", time.Date(2027, 1, 2, 3, 0, 0, 0, time.Local))
+	if y := entries[0].Time.Year(); y != 2027 {
+		t.Errorf("skewed line got year %d, want 2027", y)
+	}
+	entries = parseForTest(t, "Feb 29 12:00:00 h sshd: leap\n", time.Date(2025, 1, 10, 0, 0, 0, 0, time.Local))
+	if got := entries[0].Time.Format("2006-01-02"); got != "2024-02-29" {
+		t.Errorf("leap day = %s, want 2024-02-29", got)
+	}
+}
+
+// TestParseAllContinuationLinesStayWithTheirEntry: a stack trace used to
+// get the file's own mtime and sort to the very end.
+func TestParseAllContinuationLinesStayWithTheirEntry(t *testing.T) {
+	modTime := time.Date(2026, 7, 1, 18, 0, 0, 0, time.Local)
+	entries := parseForTest(t, strings.Join([]string{
+		"a banner before any timestamp",
+		"2026-07-01 10:00:00 ERROR boom",
+		"java.lang.IllegalStateException: y",
+		"\tat a.b.C(D.java:1)",
+		"2026-07-01 10:00:01 INFO next",
+		"2026-07-01 10:00:02 INFO next",
+		"2026-07-01 10:00:03 INFO next",
+		"2026-07-01 10:00:04 INFO next",
+		"2026-07-01 10:00:05 INFO next",
+	}, "\n"), modTime)
+	if !entries[0].Time.Equal(modTime) {
+		t.Errorf("line before any timestamp: Time = %v, want the fallback %v", entries[0].Time, modTime)
+	}
+	for i := 2; i <= 3; i++ {
+		if !entries[i].Time.Equal(entries[1].Time) {
+			t.Errorf("entries[%d].Time = %v, want its own entry's %v", i, entries[i].Time, entries[1].Time)
+		}
+	}
+	SortByTime(entries)
+	if entries[1].Message != "java.lang.IllegalStateException: y" {
+		t.Errorf("after sorting, entries[1] = %q, want the stack trace right behind its error", entries[1].Message)
+	}
+}
+
+func TestParseAllNumericJSONFields(t *testing.T) {
+	modTime := time.Date(2026, 7, 1, 18, 0, 0, 0, time.UTC)
+	want := time.UnixMilli(1782900000123)
+	for name, tt := range map[string]struct {
+		line  string
+		level Level
+	}{
+		"zap seconds": {`{"level":"info","ts":1782900000.123,"msg":"m"}`, LevelInfo},
+		"pino millis": {`{"level":50,"time":1782900000123,"msg":"m"}`, LevelError},
+		"micros":      {`{"level":40,"time":1782900000123000,"msg":"m"}`, LevelWarn},
+		"nanos":       {`{"level":60,"time":1782900000123000000,"msg":"m"}`, LevelFatal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := parseForTest(t, tt.line+"\n", modTime)[0]
+			if d := got.Time.Sub(want).Abs(); d > time.Millisecond {
+				t.Errorf("Time = %v, want %v", got.Time, want)
+			}
+			if got.Level != tt.level {
+				t.Errorf("Level = %v, want %v", got.Level, tt.level)
+			}
+		})
+	}
+	if got := parseForTest(t, `{"level":7,"time":-1,"msg":"m"}`+"\n", modTime)[0]; !got.Time.Equal(modTime) || got.Level != LevelUnknown {
+		t.Errorf("nonsense numbers gave Time=%v Level=%v, want the fallback and no level", got.Time, got.Level)
+	}
+}
+
+func TestParseAllShortensOverlongLineInsteadOfFailing(t *testing.T) {
+	entries := parseForTest(t, "2026-07-01 10:00:00 ERROR a\r\n"+strings.Repeat("x", 3*maxLineLen)+"\n2026-07-01 10:00:01 INFO b", time.Now())
+	if len(entries) != 3 {
+		t.Fatalf("got %d entries, want 3", len(entries))
+	}
+	if entries[0].Raw != "2026-07-01 10:00:00 ERROR a" || !strings.HasSuffix(entries[2].Raw, " INFO b") {
+		t.Errorf("lines around the long one = %q, %q", entries[0].Raw, entries[2].Raw)
+	}
+	if n := len(entries[1].Raw); n != maxLineLen {
+		t.Errorf("long line kept %d bytes, want %d", n, maxLineLen)
 	}
 }
