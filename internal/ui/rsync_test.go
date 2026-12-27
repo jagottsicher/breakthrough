@@ -52,10 +52,11 @@ func TestOpenRsyncFillsItsEntireRectSoNothingBehindItShowsThrough(t *testing.T) 
 	defer screen.Fini()
 	screen.SetSize(200, 50)
 
-	const sentinel = "X"
+	// A private-use character: the dialog shows a path, which can hold any letter.
+	const sentinel = "\uE000"
 	for y := 0; y < 50; y++ {
 		for x := 0; x < 200; x++ {
-			screen.SetContent(x, y, 'X', nil, tcell.StyleDefault)
+			screen.SetContent(x, y, '\uE000', nil, tcell.StyleDefault)
 		}
 	}
 
