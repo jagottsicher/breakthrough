@@ -184,18 +184,43 @@ func duplicateSuffix(opts DuplicateOptions) (string, error) {
 		if opts.DateTimeUseUnix {
 			return strconv.FormatInt(now.Unix(), 10), nil
 		}
-		layout := opts.DateTimeFormat
 		if opts.DateTimeStrftime {
-			var err error
-			layout, err = StrftimeToGoLayout(opts.DateTimeFormat)
-			if err != nil {
-				return "", err
-			}
+			return FormatStrftime(opts.DateTimeFormat, now)
 		}
-		return now.Format(layout), nil
+		return now.Format(opts.DateTimeFormat), nil
 	default:
 		return "", fmt.Errorf("fsops: unknown DuplicateStrategy %d", opts.Strategy)
 	}
+}
+
+// FormatStrftime prints t according to format — see StrftimeToGoLayout
+// for the directives it knows. Unlike formatting with that function's
+// result, text between the directives always comes out unchanged: a Go
+// layout can't mark text as literal, so the "1" in "v1-%Y" would be taken
+// for the month.
+func FormatStrftime(format string, t time.Time) (string, error) {
+	if _, err := StrftimeToGoLayout(format); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			b.WriteByte(format[i])
+			continue
+		}
+		i++
+		noPad := format[i] == '-'
+		if noPad {
+			i++
+		}
+		if format[i] == '%' {
+			b.WriteByte('%')
+			continue
+		}
+		layout, _ := strftimeLayout(format[i], noPad) // can't fail: checked above
+		b.WriteString(t.Format(layout))
+	}
+	return b.String(), nil
 }
 
 // StrftimeToGoLayout translates a commonly-used subset of strftime's

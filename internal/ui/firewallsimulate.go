@@ -53,7 +53,7 @@ func (r *Root) openFirewallSimulate() {
 	// stays invisible without an actual live check) + result (3, enough
 	// for a matched rule's own multi-line summary without truncating) +
 	// buttons (1).
-	width, height := 66, 18
+	width, height := 66, 20
 	_, _, screenWidth, screenHeight := r.GetRect()
 	if width > screenWidth-4 {
 		width = screenWidth - 4
@@ -207,7 +207,7 @@ func (r *Root) newFirewallSimulateLayout() *tview.Flex {
 	r.firewall.SimulateResult = tview.NewTextView().SetDynamicColors(true).SetWrap(true)
 	content := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(r.firewall.SimulateForm, 13, 0, true).
-		AddItem(r.firewall.SimulateResult, 3, 0, false).
+		AddItem(r.firewall.SimulateResult, 5, 0, false).
 		AddItem(r.firewall.SimulateButtons, 1, 0, false)
 	return tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(r.firewall.SimulateTitleBar, 1, 0, false).
@@ -244,7 +244,9 @@ func (r *Root) buildFirewallSimulateSpec() (firewall.NewRuleSpec, error) {
 // form into a NewRuleSpec, then reports which rule from the Firewall
 // screen's own already-read snapshot (r.firewall.Snapshot) — never a
 // fresh read of its own, so a simulated request is always judged
-// against exactly the rules currently on screen — actually decides it.
+// against exactly the rules currently on screen — actually decides it,
+// as a new connection over IPv4 unless an IPv6 address is given (see
+// firewall.Simulate).
 // A malformed port is reported in place, the same as
 // submitFirewallAddRule's own validation failure, without closing the
 // form.
@@ -261,25 +263,60 @@ func (r *Root) runFirewallSimulate() {
 		return
 	}
 
-	rule, ok := firewall.Simulate(r.firewall.Snapshot.Rules, spec)
-	if !ok {
-		r.firewall.SimulateResult.SetTextColor(r.theme.PlaceholderText)
-		if r.firewall.Snapshot.Backend == firewall.BackendNone {
-			r.firewall.SimulateResult.SetText("No active firewall backend, so no rule decides this request.")
-		} else {
-			r.firewall.SimulateResult.SetText(fmt.Sprintf(
-				"No rule matches — falls through to %s's own default policy (not read by this app).",
-				r.firewall.Snapshot.Backend))
-		}
-		return
-	}
+	text, color := r.firewallVerdictText(spec)
+	r.firewall.SimulateResult.SetTextColor(color)
+	r.firewall.SimulateResult.SetText(tview.Escape(text))
+}
 
-	r.firewall.SimulateResult.SetTextColor(r.actionColor(rule.Action))
-	r.firewall.SimulateResult.SetText(fmt.Sprintf(
-		"Rule #%d: %s %s — proto %s, port %s, source %s\n(%s, chain %s)",
-		rule.Order, rule.Action, rule.Direction,
-		orAnyProtocol(rule.Protocol), rule.PortLabel(r.firewall.Services), rule.SourceLabel(),
-		rule.Backend, rule.Chain))
+// firewallVerdictText evaluates spec and puts the answer into words. A port
+// without a protocol is asked about as tcp and udp separately, since a port
+// only ever exists as one of them and rules usually name one.
+func (r *Root) firewallVerdictText(spec firewall.NewRuleSpec) (string, tcell.Color) {
+	snapshot := r.firewall.Snapshot
+	if snapshot.Backend == firewall.BackendNone {
+		return "No active firewall backend, so no rule decides this request.", r.theme.PlaceholderText
+	}
+	if r.firewall.Err != nil {
+		return "The rules could not be read, so there is nothing to evaluate.", r.theme.PlaceholderText
+	}
+	if spec.Protocol != "" || spec.HasAnyPort() {
+		return r.describeFirewallVerdict(firewall.Simulate(snapshot.Rules, spec))
+	}
+	spec.Protocol = "tcp"
+	tcp, color := r.describeFirewallVerdict(firewall.Simulate(snapshot.Rules, spec))
+	spec.Protocol = "udp"
+	udp, _ := r.describeFirewallVerdict(firewall.Simulate(snapshot.Rules, spec))
+	if tcp == udp {
+		return tcp, color
+	}
+	return "tcp: " + tcp + "\nudp: " + udp, r.theme.Text
+}
+
+// describeFirewallVerdict words one verdict. Anything that depends on a
+// rule which may or may not match is said to depend on it, never rounded
+// to a plain ALLOW or DENY.
+func (r *Root) describeFirewallVerdict(v firewall.Verdict) (string, tcell.Color) {
+	outcome := fmt.Sprintf("No rule matches — falls through to %s's own default policy (not read by this app).", r.firewall.Snapshot.Backend)
+	color := r.theme.PlaceholderText
+	if v.Found {
+		outcome = fmt.Sprintf("Rule #%d: %s %s — proto %s, port %s, source %s",
+			v.Rule.Order, v.Rule.Action, v.Rule.Direction,
+			orAnyProtocol(v.Rule.Protocol), v.Rule.PortLabel(r.firewall.Services), v.Rule.SourceLabel())
+		color = r.actionColor(v.Rule.Action)
+	}
+	if len(v.Maybe) == 0 {
+		return outcome, color
+	}
+	const shown = 3
+	var maybe []string
+	for i, rule := range v.Maybe {
+		if i == shown {
+			maybe = append(maybe, "…")
+			break
+		}
+		maybe = append(maybe, fmt.Sprintf("#%d (%s)", rule.Order, rule.Action))
+	}
+	return fmt.Sprintf("Depends: %s may decide first. Otherwise: %s", strings.Join(maybe, ", "), outcome), r.theme.WarningText
 }
 
 // orAnyProtocol renders "any" for a Rule's own unrestricted protocol —

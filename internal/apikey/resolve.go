@@ -45,7 +45,7 @@ func (t Tier) String() string {
 // storage is their actual current source. A configured file that
 // exists but can't be read for another reason (permissions, is a
 // directory, ...) is a real misconfiguration and is surfaced as an
-// error instead of silently falling through, per CLAUDE.md's "keine
+// error instead of silently falling through, per this project's own "keine
 // stillen Fehler" rule.
 func Resolve(envVar, filePath, provider string, session *Session) (key string, tier Tier, err error) {
 	if envVar != "" {

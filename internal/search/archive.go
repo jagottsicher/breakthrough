@@ -1,9 +1,7 @@
 package search
 
 import (
-	"bufio"
 	"context"
-	"fmt"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -13,13 +11,8 @@ import (
 	"sync"
 )
 
-// archiveKind is which listing tool an archive candidate needs — zip's
-// own -Z1/zipinfo-style listing, or tar's -tf (which auto-detects
-// gzip/bzip2/xz compression from the file's own magic bytes on both
-// GNU and BSD/macOS tar, verified against both man pages — no separate
-// flag per compression needed here, unlike archiveExtensions below,
-// which still needs one entry per compression to find the files in the
-// first place).
+// archiveKind is how an archive candidate has to be read — see
+// walkArchive.
 type archiveKind int
 
 const (
@@ -49,7 +42,7 @@ var archiveExtensions = []struct {
 
 // classifyArchive reports which archiveKind p's own extension matches
 // (case-insensitively, the same as every other extension check in this
-// package — see listThenGrep's own nameCaseSensitive doc comment), or
+// package), or
 // ok=false if it matches none of archiveExtensions at all.
 func classifyArchive(p string) (kind archiveKind, ok bool) {
 	lower := strings.ToLower(p)
@@ -61,16 +54,15 @@ func classifyArchive(p string) (kind archiveKind, ok bool) {
 	return 0, false
 }
 
-// archiveListConcurrency bounds how many archive-listing subprocesses
-// (unzip -Z1/tar -tf) — and, for EngineLocate, candidate-finding
-// locate calls (see locateArchiveCandidates) — run at once. Per the
-// user's own explicit request: tar has no central index the way zip
-// does, so tar -tf must decompress and read an entire archive just to
-// list it, and a single large tar.gz running alone would otherwise
-// stall every archive queued behind it. A small, fixed pool rather
-// than one goroutine per candidate outright: a directory tree with
-// hundreds of matching archives shouldn't spawn hundreds of processes
-// at once either.
+// archiveListConcurrency bounds how many archives are read — and, for
+// EngineLocate, how many candidate-finding locate calls run (see
+// locateArchiveCandidates) — at once. Per the user's own explicit
+// request: tar has no central index the way zip does, so an entire
+// archive must be decompressed and read just to list it, and a single
+// large tar.gz running alone would otherwise stall every archive queued
+// behind it. A small, fixed number rather than all of them outright: a
+// directory tree with hundreds of matching archives shouldn't start
+// hundreds of decompressors at once either.
 const archiveListConcurrency = 4
 
 // searchArchives finds every archive under req.Scope matching
@@ -90,105 +82,41 @@ const archiveListConcurrency = 4
 // A failed or empty candidate search isn't reported as an error here —
 // Include Archives is always additive to a plain filename search, never
 // something that should make an otherwise-fine search fail outright
-// (the exact same reasoning listThenGrep's own per-file skip already
-// follows for a single corrupt/unreadable archive).
+// (the exact same reasoning grepCompressedFile already follows for a
+// single corrupt/unreadable archive).
 func searchArchives(ctx context.Context, req Request, results chan<- Result) {
 	candidates, _ := archiveCandidates(ctx, req)
 	if len(candidates) == 0 {
 		return
 	}
 
-	sem := make(chan struct{}, archiveListConcurrency)
-	var wg sync.WaitGroup
+	pool := newArchivePool()
 	for _, candidate := range candidates {
-		if ctx.Err() != nil {
-			break
-		}
-		candidate := candidate
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			listArchiveAndSend(ctx, req, candidate, results)
-		}()
+		pool.run(ctx, func() { listArchiveAndSend(ctx, req, candidate, results) })
 	}
-	wg.Wait()
+	pool.wait()
 }
 
-// listArchiveAndSend lists candidatePath's own members (see
-// listArchiveMembers) and sends a Result for each one matching
-// req.Pattern. A candidate that fails to list at all (a corrupt
-// archive, unzip/tar missing) is silently skipped — see searchArchives'
-// own doc comment.
+// listArchiveAndSend walks candidatePath's own members (see walkArchive)
+// and sends a Result for each one whose name matches req.Pattern. A
+// candidate that can't be read at all (a corrupt archive, its
+// decompressor missing) is silently skipped — see searchArchives' own
+// doc comment.
 func listArchiveAndSend(ctx context.Context, req Request, candidatePath string, results chan<- Result) {
-	kind, ok := classifyArchive(candidatePath)
-	if !ok {
-		return
-	}
 	if req.OnProgress != nil {
 		req.OnProgress(candidatePath) // "now opening this archive" — reported regardless of Engine, unlike directoryProgressArgs (see Request.OnProgress's own doc comment)
 	}
-	members, err := listArchiveMembers(ctx, kind, candidatePath)
-	if err != nil {
-		return
-	}
-	for _, member := range members {
-		if ctx.Err() != nil {
-			return
+	_ = walkArchive(ctx, candidatePath, func(m archiveMember) bool {
+		if !archiveMemberMatches(m.name, req.Pattern, req.Mode, req.CaseSensitive) {
+			return ctx.Err() == nil
 		}
-		if !archiveMemberMatches(member, req.Pattern, req.Mode, req.CaseSensitive) {
-			continue
-		}
-		if !sendResult(ctx, results, Result{Path: candidatePath, ArchiveMember: member}) {
-			return
-		}
-	}
+		return sendResult(ctx, results, Result{Path: candidatePath, ArchiveMember: m.name})
+	})
 }
 
-// listArchiveMembers runs unzip -Z1 (zip's own zipinfo-style,
-// filenames-only listing — no header/footer lines to skip, unlike
-// unzip -l's own columnar table) or tar -tf (see archiveKind's own doc
-// comment on why one flag covers every compression), returning one
-// member path per line exactly as the tool reports it — including a
-// trailing "/" for a directory member, left as-is here rather than
-// stripped: archiveMemberMatches strips it only for matching, but the
-// real, unmodified name is still what internal/ui shows (see
-// Result.ArchiveMember's own doc comment).
-func listArchiveMembers(ctx context.Context, kind archiveKind, archivePath string) ([]string, error) {
-	var cmd *exec.Cmd
-	switch kind {
-	case archiveZip:
-		cmd = exec.CommandContext(ctx, "unzip", "-Z1", archivePath)
-	case archiveTar:
-		cmd = exec.CommandContext(ctx, "tar", "-tf", archivePath)
-	default:
-		return nil, fmt.Errorf("search: unknown archive kind %d", kind)
-	}
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-
-	var members []string
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024) // a long member path shouldn't truncate the scan — same buffer size streamGrepLines already uses for the same reason
-	for scanner.Scan() {
-		if line := scanner.Text(); line != "" {
-			members = append(members, line)
-		}
-	}
-	_ = cmd.Wait() // a non-zero exit (e.g. a partially corrupt archive tar/unzip still partially listed) doesn't discard whatever it did manage to report — same "don't over-report a failure" philosophy as Run's own doc comment
-	return members, nil
-}
-
-// archiveMemberMatches reports whether member (a raw archive-listing
-// line — possibly with a trailing "/" for a directory, see
-// listArchiveMembers) matches pattern/mode/caseSensitive the same way
+// archiveMemberMatches reports whether member (a name as the archive
+// stores it — possibly with a trailing "/" for a directory, see
+// archiveMember) matches pattern/mode/caseSensitive the same way
 // FindArgs' own -iname/-iregex distinction already works for a real
 // file: Glob/Keyword match just member's own base name (the trailing
 // "/" stripped first, so a directory member's own name isn't defeated
@@ -242,10 +170,10 @@ func archiveCandidates(ctx context.Context, req Request) ([]string, error) {
 // tree walk covering every extension at once, since find's own walk is
 // the expensive part here, not the number of name tests within it.
 func findArchiveCandidates(ctx context.Context, req Request) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "find", findArchiveArgs(req.Scope, req.IgnoreDirs, req.NonRecursive, req.FollowSymlinks)...)
+	cmd := exec.CommandContext(ctx, "find", onlyRegularFiles(findArchiveArgs(req.Scope, req.IgnoreDirs, req.NonRecursive, req.FollowSymlinks))...)
 	var candidates []string
 	err := streamNullSeparated(cmd, func(p string) bool {
-		candidates = append(candidates, p)
+		candidates = append(candidates, filepath.Clean(p)) // Clean: see findStartPath
 		return true
 	})
 	return candidates, err
@@ -268,7 +196,7 @@ func findArchiveArgs(scope string, ignoreDirs []string, nonRecursive, followSyml
 	}
 
 	if len(ignoreDirs) > 0 {
-		args = append(args, "(")
+		args = append(args, "-mindepth", "1", "(") // see FindArgs
 		for i, name := range ignoreDirs {
 			if i > 0 {
 				args = append(args, "-o")
@@ -326,7 +254,7 @@ func locateArchiveCandidates(ctx context.Context, req Request) ([]string, error)
 			defer func() { <-sem }()
 
 			// false: always case-insensitive here, the same as every other
-			// archive-glob match in this package (see listThenGrep's own
+			// archive-glob match in this package (see listRegularFiles' own
 			// nameCaseSensitive doc comment) — this is about finding files
 			// named e.g. ".ZIP" just as readily as ".zip", unrelated to
 			// req.CaseSensitive, which only ever applies to matching a
@@ -343,6 +271,9 @@ func locateArchiveCandidates(ctx context.Context, req Request) ([]string, error)
 				}
 				if !underScope(p, req.Scope) {
 					return true // see this func's own doc comment on why Scope applies here specifically
+				}
+				if !isRegularFile(p) {
+					return true // opening a FIFO, say, would block forever
 				}
 				found = append(found, p)
 				return true

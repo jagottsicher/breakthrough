@@ -44,6 +44,10 @@ func (r *Root) newActivityLogger() (logger *activitylog.Logger, notice string, i
 		activitylog.CategoryRemote:      r.settings.LogCategoryRemote,
 		activitylog.CategoryShell:       r.settings.LogCategoryShell,
 		activitylog.CategoryFirewall:    r.settings.LogCategoryFirewall,
+		// No setting of their own (yet), so logged like every category
+		// is by default. Missing here means never logged at all.
+		activitylog.CategorySSHKeys:     true,
+		activitylog.CategoryConsigliere: true,
 	}
 	if level == activitylog.LevelOff {
 		return activitylog.New(level, categories, nil), "", false

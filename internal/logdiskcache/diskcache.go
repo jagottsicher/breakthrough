@@ -63,8 +63,10 @@ const manifestFileName = "index.json"
 // on every line a cache predating this feature never had a chance to
 // infer one for), a wrong result with no error to notice it by, not
 // the "can't decode, so it's a miss" case the version guard originally
-// existed for.
-const cacheFormatVersion = 2
+// existed for. 3: zoneless timestamps used to be stored as UTC and are
+// now local time, continuation lines carry their entry's own time, and
+// numeric JSON times/levels are understood.
+const cacheFormatVersion = 3
 
 // Cache is one open on-disk cache rooted at a single directory —
 // typically $XDG_CACHE_HOME/breakthrough/logaudit. Not safe for

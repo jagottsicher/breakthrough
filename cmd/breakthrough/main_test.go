@@ -159,3 +159,28 @@ func TestShouldStop(t *testing.T) {
 		}
 	}
 }
+
+// TestUnknownFlag pins which arguments are refused before the TUI starts:
+// a mistyped flag, but never a known one or an ordinary path.
+func TestUnknownFlag(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"/var/log"}, ""},
+		{[]string{"--debug", "/var/log"}, ""},
+		{[]string{"-h"}, ""},
+		{[]string{"--help"}, ""},
+		{[]string{"-v"}, ""},
+		{[]string{"--version"}, ""},
+		{[]string{"./-dir"}, ""},
+		{[]string{"--degub"}, "--degub"},
+		{[]string{"/var/log", "-x"}, "-x"},
+	}
+	for _, tt := range tests {
+		if got := unknownFlag(tt.args); got != tt.want {
+			t.Errorf("unknownFlag(%q) = %q, want %q", tt.args, got, tt.want)
+		}
+	}
+}

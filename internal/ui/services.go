@@ -254,7 +254,7 @@ func (r *Root) renderServices() {
 				tview.NewTableCell(padRight(u.Load, servicesColumnWidth(servicesColLoad))).
 					SetTextColor(r.theme.PlaceholderText).SetSelectable(true))
 			r.services.Table.SetCell(row, servicesColDescription,
-				tview.NewTableCell(u.Description).
+				tview.NewTableCell(tview.Escape(u.Description)).
 					SetTextColor(r.theme.PlaceholderText).SetSelectable(true))
 			row++
 		}

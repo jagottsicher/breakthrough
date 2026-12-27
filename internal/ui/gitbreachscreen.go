@@ -1494,6 +1494,9 @@ func (r *Root) renderGitBreachStatus() {
 	lines = append(lines, branch)
 
 	switch {
+	case r.gitBreach.Action != "":
+		// In place of the counts, which are about to change anyway.
+		lines = append(lines, r.gitBreach.Action+" running…")
 	case len(st.Conflicts) > 0:
 		lines = append(lines, fmt.Sprintf("%d conflict(s)", len(st.Conflicts)))
 	case len(st.Staged)+len(st.Unstaged)+len(st.Untracked) == 0:
@@ -1633,7 +1636,7 @@ func (r *Root) renderGitBreachFiles() {
 		for _, idx := range indices {
 			gr := r.gitBreach.Rows[idx]
 			r.gitBreach.FilesTable.SetCell(row, 0,
-				tview.NewTableCell(gitBreachRowText(gr)).SetTextColor(gitBreachRowColor(gr, r.theme)))
+				tview.NewTableCell(tview.Escape(gitBreachRowText(gr))).SetTextColor(gitBreachRowColor(gr, r.theme)))
 			r.gitBreach.RowIndex[row] = idx
 			row++
 		}
@@ -1937,7 +1940,7 @@ func (r *Root) renderGitBreachRemotes() {
 	}
 
 	for row, rm := range r.gitBreach.Remotes {
-		text := fmt.Sprintf("  %s  %s", rm.Name, rm.FetchURL)
+		text := tview.Escape(fmt.Sprintf("  %s  %s", rm.Name, rm.FetchURL)) // an IPv6 host is in brackets
 		r.gitBreach.BranchesTable.SetCell(row, 0, tview.NewTableCell(text).SetTextColor(r.theme.Text))
 	}
 
@@ -1971,7 +1974,7 @@ func (r *Root) renderGitBreachWorktrees() {
 		if wt.Locked {
 			lock = "  [locked]"
 		}
-		text := fmt.Sprintf("  %s  %s%s", wt.Path, ref, lock)
+		text := tview.Escape(fmt.Sprintf("  %s  %s%s", wt.Path, ref, lock)) // including lock's own brackets
 		r.gitBreach.FilesTable.SetCell(row, 0, tview.NewTableCell(text).SetTextColor(r.theme.Text))
 	}
 
@@ -2012,7 +2015,7 @@ func (r *Root) renderGitBreachSubmodules() {
 		if describe == "" {
 			describe = sm.Hash
 		}
-		text := fmt.Sprintf("  %s  %s (%s)", sm.Path, state, describe)
+		text := tview.Escape(fmt.Sprintf("  %s  %s (%s)", sm.Path, state, describe))
 		r.gitBreach.FilesTable.SetCell(row, 0, tview.NewTableCell(text).SetTextColor(r.theme.Text))
 	}
 
@@ -2315,7 +2318,7 @@ func (r *Root) renderGitBreachStash() {
 	}
 
 	for row, s := range r.gitBreach.StashShown {
-		text := fmt.Sprintf("%s %s", s.Ref, s.Message)
+		text := tview.Escape(fmt.Sprintf("%s %s", s.Ref, s.Message))
 		r.gitBreach.StashTable.SetCell(row, 0, tview.NewTableCell(text).SetTextColor(r.theme.Text))
 	}
 

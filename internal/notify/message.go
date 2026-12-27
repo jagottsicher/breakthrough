@@ -67,7 +67,7 @@ const (
 	CategoryPaste Category = "paste"
 	// CategoryFirewall covers the Firewall screen's own automatic
 	// self-lockout rollback firing — firewalladdrule.go's
-	// rollbackFirewallRule.
+	// reportFirewallRollback.
 	CategoryFirewall Category = "firewall"
 	// CategoryLabel covers the Options screen's own "Remove orphaned
 	// labels" background scan finishing — labelorphans.go's

@@ -86,6 +86,16 @@ const (
 // configure a shared overlay against today's real target" shape
 // openSedReplace/openChmod/openProperties all already follow.
 func (r *Root) openDuplicate() {
+	// Duplicate only knows local paths: a remote one would otherwise be
+	// looked up, and copied, on this machine.
+	if r.panel.inArchiveView() {
+		r.showError(errNotSupportedInArchive)
+		return
+	}
+	if r.panel.isRemote() {
+		r.showError(errNotSupportedRemote)
+		return
+	}
 	targets := r.selectedOrCurrentPaths()
 	if len(targets) == 0 {
 		return

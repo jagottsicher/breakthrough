@@ -82,17 +82,19 @@ func Chown(path string, uid, gid int) error {
 // doc comment already documents for a save that fails partway through.
 // A symlink is never descended into as if it were a directory (WalkDir's
 // own traversal only ever recurses into a real subdirectory), but the
-// symlink entry itself still gets a plain Chown call like everything
-// else here — which, like a single, non-recursive Chown/os.Chown call
-// on a symlink, follows it and changes its target's ownership, not the
-// link's own. A dangling symlink nested anywhere in the tree therefore
-// makes the whole walk fail once it's reached, the same as chown(1)
-// itself would on a broken link's target.
+// symlink found inside the tree has its own ownership changed, never its
+// target's: the target may be anywhere on the system, and handing it to
+// someone else because of a link in this tree would be a security hole
+// when running as root. chown -R behaves the same way. Only path itself
+// is followed if it is a link, like a single Chown.
 func ChownRecursive(path string, uid, gid int) error {
 	return filepath.WalkDir(path, func(p string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return Chown(p, uid, gid)
+		if p == path {
+			return Chown(p, uid, gid)
+		}
+		return os.Lchown(p, uid, gid)
 	})
 }

@@ -140,3 +140,18 @@ func TestLookupNetrcSingleLineEntry(t *testing.T) {
 		t.Errorf("got %+v, want login=alice password=s3cret", got)
 	}
 }
+
+func TestLookupNetrcIgnoresCommentLines(t *testing.T) {
+	writeNetrc(t, "# machine imap.example.com login old password old\n"+
+		"machine imap.example.com\n"+
+		"  login alice\n"+
+		"  # password changed-in-may\n"+
+		"  password #s3#cret\n")
+	creds, err := lookupNetrc("imap.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.Login != "alice" || creds.Password != "#s3#cret" {
+		t.Errorf("creds = %+v, want alice/#s3#cret", creds)
+	}
+}

@@ -344,3 +344,14 @@ func TestRenderFirewallSelectsTheFirstRuleRowOnFirstRender(t *testing.T) {
 		t.Errorf("selected row = %d, want 2 (the first real rule row, past the row-0 header and row-1 section label)", row)
 	}
 }
+
+func TestFirewallRuleNoteTellsWhatTheColumnsCannot(t *testing.T) {
+	got := firewallRuleNote(firewall.Rule{Family: "ip6", State: "established,related", Partial: true, Raw: "-A INPUT   -m limit"})
+	want := "IPv6; only established,related connections; more conditions: -A INPUT -m limit"
+	if got != want {
+		t.Errorf("note = %q, want %q", got, want)
+	}
+	if got := firewallRuleNote(firewall.Rule{}); got != "" {
+		t.Errorf("note = %q for an ordinary rule, want none", got)
+	}
+}

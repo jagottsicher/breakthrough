@@ -30,6 +30,7 @@ var loadInitialSettings = func() (config.Settings, map[string]config.Origin, []c
 	// the user's own config file, something a plain parse-and-merge
 	// otherwise never does.
 	config.MigrateLegacyConsigliereModelEffort(&settings, config.UserConfigFile())
+	clampIntSettings(&settings)
 	schemes := config.LoadColorSchemes(config.SystemColorSchemeDir(), config.UserColorSchemeDir())
 	return settings, origins, schemes, warnings
 }

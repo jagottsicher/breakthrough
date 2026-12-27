@@ -1697,7 +1697,7 @@ func TestGitBreachHintShowsEnterOnlyWhileFilesChangesBranchesOrCommitsHasFocus(t
 }
 
 // TestGitBreachTableKeysPassThroughPageKeys pins the inverted contract
-// (see CLAUDE.md's own "replace, don't just delete, a changed contract"
+// (see this project's own "replace, don't just delete, a changed contract"
 // rule): PgUp/PgDn used to be swallowed by every table and forwarded
 // straight to Main regardless of which box had focus (scrollGitBreachDiff,
 // now removed) — the workaround for Main never being a real focus

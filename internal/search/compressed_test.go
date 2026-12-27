@@ -17,7 +17,7 @@ import (
 // has, which runner_test.go's own TestRunContentSearchGzip instead
 // builds via the compress/gzip stdlib since Go has a writer for that
 // one; bzip2/xz have no stdlib writer, only a reader, so this shells
-// out to the real tool the same way listArchiveMembers itself does at
+// out to the real tool the same way openDecompressed itself does at
 // runtime).
 func makeCompressedFixture(t *testing.T, dir, name, tool, content string) string {
 	t.Helper()
@@ -37,7 +37,7 @@ func makeCompressedFixture(t *testing.T, dir, name, tool, content string) string
 
 func TestRunIncludeCompressedFindsGzipMatch(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zgrep")
+	requireTool(t, "gzip")
 	dir := t.TempDir()
 	makeCompressedFixture(t, dir, "app.log.gz", "gzip", "line one\nERROR: boom\nline three\n")
 
@@ -55,7 +55,7 @@ func TestRunIncludeCompressedFindsGzipMatch(t *testing.T) {
 
 func TestRunIncludeCompressedFindsBzip2Match(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "bzgrep")
+	requireTool(t, "bzip2")
 	dir := t.TempDir()
 	makeCompressedFixture(t, dir, "app.log.bz2", "bzip2", "line one\nERROR: boom\nline three\n")
 
@@ -73,7 +73,7 @@ func TestRunIncludeCompressedFindsBzip2Match(t *testing.T) {
 
 func TestRunIncludeCompressedFindsXzMatch(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "xzgrep")
+	requireTool(t, "xz")
 	dir := t.TempDir()
 	makeCompressedFixture(t, dir, "app.log.xz", "xz", "line one\nERROR: boom\nline three\n")
 
@@ -91,7 +91,6 @@ func TestRunIncludeCompressedFindsXzMatch(t *testing.T) {
 
 func TestRunIncludeCompressedFindsZipMatch(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zipgrep")
 	dir := t.TempDir()
 
 	zf, err := os.Create(filepath.Join(dir, "docs.zip"))
@@ -130,7 +129,7 @@ func TestRunIncludeCompressedFindsZipMatch(t *testing.T) {
 // compressed one both come back from the same search.
 func TestRunIncludeCompressedCombinesWithPlainGrep(t *testing.T) {
 	requireTool(t, "find")
-	requireTool(t, "zgrep")
+	requireTool(t, "gzip")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "plain.log"), []byte("ERROR: plain\n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -405,6 +405,7 @@ func (r *Root) runSedPreview() {
 	r.persistSedFlags()
 
 	r.cancelSedPreview() // stop an earlier run still in flight, if any
+	r.sed.PendingChanges = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	r.sed.PreviewCancel = cancel
 
@@ -617,9 +618,9 @@ func (r *Root) renderSedPreviewTable(changes []replace.FileChange, skipped map[s
 		if row.skipped {
 			color = r.theme.PlaceholderText // dimmer, same role it already has elsewhere
 		}
-		r.sed.PreviewTable.SetCell(i+1, 0, tview.NewTableCell(row.name).SetTextColor(color))
+		r.sed.PreviewTable.SetCell(i+1, 0, tview.NewTableCell(tview.Escape(row.name)).SetTextColor(color))
 		r.sed.PreviewTable.SetCell(i+1, 1, tview.NewTableCell(row.line).SetTextColor(color))
-		r.sed.PreviewTable.SetCell(i+1, 2, tview.NewTableCell(row.excerpt).SetTextColor(color))
+		r.sed.PreviewTable.SetCell(i+1, 2, tview.NewTableCell(tview.Escape(row.excerpt)).SetTextColor(color))
 	}
 
 	if len(rows) == 0 {
@@ -668,6 +669,7 @@ func (r *Root) newSedPreviewLayout() *tview.Flex {
 // preview can be fixed without starting over.
 func (r *Root) backToSedForm() {
 	r.cancelSedPreview()
+	r.sed.PendingChanges = nil
 	r.showOverlay(sedReplacePage, r.sed.Layout)
 }
 
@@ -678,6 +680,7 @@ func (r *Root) backToSedForm() {
 // looking at any more) and closes the dialog entirely, unlike Back.
 func (r *Root) closeSedPreview() {
 	r.cancelSedPreview()
+	r.sed.PendingChanges = nil // or a later preview's Apply could still write these
 	r.hideOverlay()
 }
 
@@ -704,7 +707,7 @@ func (r *Root) confirmApplySed() {
 		r.sed.PendingChanges = nil
 		if err != nil {
 			r.activity.Logger.Error(activitylog.CategoryTextOps, fmt.Sprintf("sed replace: %d of %d files updated, then: %v", applied, len(changes), err))
-			r.showError(fmt.Errorf("sed replace: %d of %d files updated, then: %w", applied, len(changes), err))
+			r.reloadPanel(fmt.Errorf("sed replace: %d of %d files updated, then: %w", applied, len(changes), err))
 			return
 		}
 		r.activity.Logger.Action(activitylog.CategoryTextOps, fmt.Sprintf("sed replace: updated %d file(s)", applied))

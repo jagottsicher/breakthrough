@@ -671,31 +671,53 @@ func TestProgressReaderStatErrorsWithoutPanickingWhenTheSourceHasNone(t *testing
 	}
 }
 
-// TestPasteTransferFileTruncatesTheDestinationOnAWriteError pins the
-// real risk remotefs.Dial's own UseConcurrentWrites trades in for
-// speed (see its own doc comment): a failed transfer must leave the
-// destination visibly, unambiguously incomplete — truncated to empty —
-// rather than a "hole" a later, since-succeeded chunk could otherwise
-// leave sitting at the wrong offset with no earlier data underneath.
-func TestPasteTransferFileTruncatesTheDestinationOnAWriteError(t *testing.T) {
-	localDir := t.TempDir()
-	srcPath := filepath.Join(localDir, "big.bin")
+// TestPasteTransferFileKeepsTheOldFileOnAWriteError pins that a transfer
+// failing halfway costs neither the file it was going to replace, nor
+// leaves its own partial one lying around.
+func TestPasteTransferFileKeepsTheOldFileOnAWriteError(t *testing.T) {
+	srcPath := filepath.Join(t.TempDir(), "big.bin")
 	if err := os.WriteFile(srcPath, bytes.Repeat([]byte("x"), 100), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	client := &fakeRemoteClient{entries: map[string][]fsops.Entry{"/remote": nil}, writeFailAfter: 50}
-	src := transferSide{client: nil}
-	dest := transferSide{client: client}
+	client := &fakeRemoteClient{
+		entries:        map[string][]fsops.Entry{"/remote": {{Name: "big.bin", Type: fsops.TypeFile}}},
+		content:        map[string][]byte{"/remote/big.bin": []byte("old")},
+		writeFailAfter: 50,
+	}
 
-	err := pasteTransferFile(src, dest, srcPath, "/remote/big.bin", nil)
+	err := pasteTransferFile(transferSide{}, transferSide{client: client}, srcPath, "/remote/big.bin", nil)
 
 	if err == nil {
 		t.Fatal("pasteTransferFile did not report the forced write failure")
 	}
-	if size, ok := client.truncated["/remote/big.bin"]; !ok || size != 0 {
-		t.Errorf("Truncate called with (ok=%v) %d, want Truncate(0) after a failed transfer", ok, size)
+	if got := string(client.content["/remote/big.bin"]); got != "old" {
+		t.Errorf("destination content = %q, want the old file untouched", got)
 	}
-	if content, ok := client.content["/remote/big.bin"]; ok && len(content) != 0 {
-		t.Errorf("destination content = %q, want empty after Truncate(0) ran before Close committed it", content)
+	if n := len(client.entries["/remote"]); n != 1 {
+		t.Errorf("entries = %+v, want nothing but the old file", client.entries["/remote"])
+	}
+}
+
+// TestPasteTransferFileReplacesKeepingPermissions is the successful half.
+func TestPasteTransferFileReplacesKeepingPermissions(t *testing.T) {
+	srcPath := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(srcPath, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client := &fakeRemoteClient{
+		entries: map[string][]fsops.Entry{"/remote": {{Name: "f", Type: fsops.TypeFile, Mode: 0o600}}},
+		content: map[string][]byte{"/remote/f": []byte("old")},
+	}
+
+	if err := pasteTransferFile(transferSide{}, transferSide{client: client}, srcPath, "/remote/f", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	entries := client.entries["/remote"]
+	if len(entries) != 1 || entries[0].Name != "f" || entries[0].Mode != 0o600 {
+		t.Errorf("entries = %+v, want only f, still 0600", entries)
+	}
+	if got := string(client.content["/remote/f"]); got != "new" {
+		t.Errorf("content = %q, want %q", got, "new")
 	}
 }

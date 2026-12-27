@@ -1,6 +1,9 @@
 package firewall
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Direction is which way traffic a Rule matches is travelling.
 type Direction int
@@ -24,6 +27,12 @@ const (
 	ActionAllow Action = iota
 	ActionDeny
 	ActionReject
+	// ActionLog is a rule that notes the packet (or only counts it) and
+	// then goes on to the next rule: it never decides anything itself.
+	ActionLog
+	// ActionOther is a target this package can't follow — most commonly
+	// a jump into another chain, which may accept, drop, or return.
+	ActionOther
 )
 
 func (a Action) String() string {
@@ -32,6 +41,10 @@ func (a Action) String() string {
 		return "DENY"
 	case ActionReject:
 		return "REJECT"
+	case ActionLog:
+		return "LOG"
+	case ActionOther:
+		return "OTHER"
 	default:
 		return "ALLOW"
 	}
@@ -71,9 +84,20 @@ type Rule struct {
 	Source      string // CIDR/IP, or "" for any source
 	Destination string // CIDR/IP, or "" for any destination
 	Interface   string // "" for any interface
-	Backend     Backend
-	Chain       string // backend-specific chain/table name, shown for traceability
-	Raw         string // the exact backend line/fragment this was parsed from
+	// Family is "ip" for a rule that only sees IPv4, "ip6" for IPv6 only,
+	// "" for both.
+	Family string
+	// State is the connection state a rule is limited to, as a sorted,
+	// comma-separated list ("established,related", "new"), "" for any.
+	State string
+	// Partial means the rule has a condition none of these fields can
+	// express (a rate limit, a negation, a named set, ...). It then
+	// matches *less* than its fields suggest, so it must never be used to
+	// call a later rule unreachable or to give a definite Simulate answer.
+	Partial bool
+	Backend Backend
+	Chain   string // backend-specific chain/table name, shown for traceability
+	Raw     string // the exact backend line/fragment this was parsed from
 
 	// ShadowedByOrder/ShadowedByAction are set by AnnotateShadows when an
 	// earlier rule (smaller Order, same Direction) already matches every
@@ -82,6 +106,43 @@ type Rule struct {
 	// shadowed.
 	ShadowedByOrder  int
 	ShadowedByAction Action
+}
+
+// familyIPv4/familyIPv6 are Rule.Family's own two non-empty values.
+const (
+	familyIPv4 = "ip"
+	familyIPv6 = "ip6"
+)
+
+// addrFamily tells which family an address or CIDR belongs to, "" for no
+// address at all.
+func addrFamily(addr string) string {
+	switch {
+	case strings.Contains(addr, ":"):
+		return familyIPv6
+	case addr != "":
+		return familyIPv4
+	default:
+		return ""
+	}
+}
+
+// portRange is one contiguous block of ports, From == To for a single one.
+type portRange struct{ From, To int }
+
+// perPortRange returns one copy of r for each of ports, or just r itself
+// if there are none — how every parser turns a rule naming several ports
+// at once into Rules that each line up with their own PortLabel.
+func perPortRange(r Rule, ports []portRange) []Rule {
+	if len(ports) == 0 {
+		return []Rule{r}
+	}
+	rules := make([]Rule, len(ports))
+	for i, p := range ports {
+		rules[i] = r
+		rules[i].PortFrom, rules[i].PortTo = p.From, p.To
+	}
+	return rules
 }
 
 // HasAnyPort reports whether this rule matches every port rather than a

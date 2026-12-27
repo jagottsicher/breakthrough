@@ -436,3 +436,38 @@ func TestRunDeleteSelectedCloudRemoteIgnoresTheCreateNewSentinel(t *testing.T) {
 		t.Error("Delete should be a no-op for the \"+ Create new remote…\" sentinel")
 	}
 }
+
+// TestReplaceCloudMountEntryKeepsTheOldOneWhenRefused: editing an entry
+// onto a Target another one already has used to delete the edited entry
+// before noticing.
+func TestReplaceCloudMountEntryKeepsTheOldOneWhenRefused(t *testing.T) {
+	newTestRootForCloudMount(t) // for its isolated config directory
+	for _, target := range []string{"/m/a", "/m/b"} {
+		if err := rclone.AddMountEntry(rclone.MountEntry{RemoteName: "r", Target: target}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targets := func() string {
+		entries, err := rclone.LoadMountEntries()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range entries {
+			got = append(got, e.Target+"="+e.Identifier)
+		}
+		return strings.Join(got, " ")
+	}
+	if err := replaceCloudMountEntry("/m/a", rclone.MountEntry{RemoteName: "r", Target: "/m/b"}); err == nil {
+		t.Error("two entries for one Target were accepted")
+	}
+	if got := targets(); got != "/m/a= /m/b=" {
+		t.Errorf("after the refusal: %q, want both entries untouched", got)
+	}
+	if err := replaceCloudMountEntry("/m/a", rclone.MountEntry{RemoteName: "r", Target: "/m/c", Identifier: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := targets(); got != "/m/c=new /m/b=" {
+		t.Errorf("after the edit: %q, want it in the old one's place", got)
+	}
+}

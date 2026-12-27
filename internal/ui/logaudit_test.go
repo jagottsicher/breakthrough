@@ -2605,3 +2605,52 @@ func TestScheduleLogAuditFilterRescanCoalescesRapidTyping(t *testing.T) {
 		t.Errorf("GetRowCount() after the coalesced result landed = %d, want 2 (header + placeholder)", got)
 	}
 }
+
+// TestLogAuditHighlightTextWhoseLowerCaseHasAnotherLength: indices found
+// in strings.ToLower's result were applied to the original text, which
+// crashed on Latin-1 bytes and cut through letters such as U+0130.
+func TestLogAuditHighlightTextWhoseLowerCaseHasAnotherLength(t *testing.T) {
+	for _, prefix := range []string{"Gr\xfc\xdfe aus M\xfcnchen ", "\u0130\u0130\u0130 ", "\u023a\u023a "} {
+		got := logAuditHighlight(prefix+"FOO", []string{"foo"}, tcell.ColorRed)
+		if !strings.HasPrefix(got, prefix+"[") || !strings.Contains(got, "]FOO[") {
+			t.Errorf("logAuditHighlight(%q) = %q, want exactly FOO highlighted", prefix+"FOO", got)
+		}
+	}
+	if got := logAuditHighlight("\u00c4RGER", []string{"\u00e4rger"}, tcell.ColorRed); !strings.Contains(got, "]\u00c4RGER[") {
+		t.Errorf("umlauts are no longer matched case-insensitively: %q", got)
+	}
+}
+
+func TestTickLogAuditFollowUpdatesErrorAndWarningCounts(t *testing.T) {
+	r, err := NewRoot(tview.NewApplication(), t.TempDir())
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	now := time.Now()
+	r.tickLogAuditFollow([]logview.Entry{
+		{Time: now, Level: logview.LevelError, Message: "a"},
+		{Time: now, Level: logview.LevelWarn, Message: "b"},
+		{Time: now, Level: logview.LevelError, Message: "c"},
+	}, 1, 0, 0, nil)
+	if r.log.ErrCount != 2 || r.log.WarnCount != 1 {
+		t.Errorf("ErrCount, WarnCount = %d, %d, want 2, 1", r.log.ErrCount, r.log.WarnCount)
+	}
+}
+
+// TestLogAuditTimesAreShownInLocalTime: the Time filter reads what is
+// typed as local time, so what is displayed has to be local as well.
+func TestLogAuditTimesAreShownInLocalTime(t *testing.T) {
+	original := time.Local
+	time.Local = time.FixedZone("EST", -5*3600)
+	t.Cleanup(func() { time.Local = original })
+
+	at := time.Date(2026, 10, 7, 16, 0, 0, 0, time.UTC)
+	if got, want := logAuditTimeText(at), "2026-10-07 11:00:00"; got != want {
+		t.Errorf("logAuditTimeText = %q, want %q", got, want)
+	}
+	entries := []logview.Entry{{Time: at}, {Time: at.Add(time.Hour)}}
+	_, _, from, to, _, _, _, _, ok := logAuditTimelineLayout(entries, 80)
+	if !ok || from != "11:00:00" || to != "12:00:00" {
+		t.Errorf("timeline labels = %q, %q (ok=%v), want 11:00:00, 12:00:00", from, to, ok)
+	}
+}

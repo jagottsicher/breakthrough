@@ -12,16 +12,13 @@ import (
 var andSplitter = regexp.MustCompile(`(?i)\band\b`)
 
 // splitOnAnd splits s on every standalone occurrence of "and",
-// trimming whitespace from each resulting piece and dropping any that
-// end up empty (a leading/trailing/doubled "and", say).
+// trimming whitespace from each resulting piece.
 func splitOnAnd(s string) []string {
 	parts := andSplitter.Split(s, -1)
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
+	// Empty parts stay in: a dangling "and" is a mistake for the caller to
+	// report, not something to quietly ignore.
+	for i, p := range parts {
+		parts[i] = strings.TrimSpace(p)
 	}
-	return out
+	return parts
 }

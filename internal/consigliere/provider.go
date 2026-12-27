@@ -2,6 +2,8 @@ package consigliere
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -81,7 +83,29 @@ func (errNoAPIKeyError) Error() string { return "no API key configured" }
 // let one hung request leave the sidebar's "thinking…" state stuck
 // indefinitely (ctx's own cancellation handles the user explicitly
 // backing out; this handles the network simply never answering).
-const httpTimeout = 30 * time.Second
+//
+// Minutes, not seconds: replies aren't streamed, so this has to cover
+// the whole answer — a reasoning model thinking first, or an Ollama
+// server still loading its model into memory. A server that can't be
+// reached at all fails much sooner, by the transport's own dial timeout.
+const httpTimeout = 3 * time.Minute
+
+// maxResponseBytes caps how much of any response is read into memory.
+// Real replies and model lists are a tiny fraction of this.
+const maxResponseBytes = 16 << 20
+
+// readBody reads resp's body, up to maxResponseBytes.
+func readBody(resp *http.Response) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+}
+
+// refuseRedirect makes any redirect an error. Following one would hand
+// the question, with whatever context goes along with it, to an address
+// the user never configured — Anthropic's x-api-key header included,
+// since net/http only strips the standard credential headers.
+func refuseRedirect(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("the server redirects to %s, which is not followed", req.URL.Redacted())
+}
 
 // httpClient returns client if non-nil (a test's own fake transport),
 // or a shared default with httpTimeout otherwise.
@@ -89,7 +113,7 @@ func httpClient(client *http.Client) *http.Client {
 	if client != nil {
 		return client
 	}
-	return &http.Client{Timeout: httpTimeout}
+	return &http.Client{Timeout: httpTimeout, CheckRedirect: refuseRedirect}
 }
 
 // firstNonEmpty returns override if it's non-empty, otherwise

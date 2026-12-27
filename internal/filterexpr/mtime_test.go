@@ -213,3 +213,49 @@ func TestParseMtimeKeywordsCaseInsensitive(t *testing.T) {
 		t.Error("uppercase \"BEFORE\" should work the same as lowercase")
 	}
 }
+
+// TestParseMtimeBetweenIncludesItsWholeLastDay: "and 2026-09-05" used to
+// end at that day's very first instant.
+func TestParseMtimeBetweenIncludesItsWholeLastDay(t *testing.T) {
+	at := func(month time.Month, day, hour int) time.Time {
+		return time.Date(2026, month, day, hour, 0, 0, 0, time.Local)
+	}
+	now := at(12, 1, 0)
+	for _, tt := range []struct {
+		expr string
+		t    time.Time
+		want bool
+	}{
+		{"between 2026-09-01 and 2026-09-05", at(9, 5, 23), true},
+		{"between 2026-09-01 and 2026-09-05", at(9, 6, 0), false},
+		{"between 2026-09-05 and 2026-09-01", at(9, 5, 23), true},
+		{"between 2026-09-05 and 2026-09-01", at(9, 1, 0), true},
+		{"between 2026-9-5 and 2026-9-5", at(9, 5, 14), true},
+		{"between 2026-08 and 2026-09", at(9, 30, 23), true},
+		{"between 2026-08 and 2026-09", at(10, 1, 0), false},
+		{"between 2026-09-01 and 2026-09-05 12:00", at(9, 5, 13), false},
+	} {
+		f, err := ParseMtime(tt.expr, now)
+		if err != nil {
+			t.Fatalf("ParseMtime(%q): %v", tt.expr, err)
+		}
+		if got := f.Match(tt.t); got != tt.want {
+			t.Errorf("%q matches %v = %v, want %v", tt.expr, tt.t, got, tt.want)
+		}
+	}
+}
+
+func TestParseMtimeAfterDayExcludesThatDay(t *testing.T) {
+	for _, expr := range []string{"after 2026-09-01", "after 2026-9-1"} {
+		f, err := ParseMtime(expr, mtimeTestNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Match(time.Date(2026, 9, 1, 14, 0, 0, 0, time.Local)) {
+			t.Errorf("%q matches the afternoon of that very day", expr)
+		}
+		if !f.Match(time.Date(2026, 9, 2, 0, 0, 0, 0, time.Local)) {
+			t.Errorf("%q does not match the next day", expr)
+		}
+	}
+}

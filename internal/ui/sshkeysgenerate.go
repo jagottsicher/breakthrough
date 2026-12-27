@@ -263,7 +263,7 @@ func (r *Root) newSSHKeysGenerateLayout() *tview.Flex {
 
 func (r *Root) setSSHKeysGenerateStatus(text string, color tcell.Color) {
 	r.ssh.KeysGenerateStatus.SetTextColor(color)
-	r.ssh.KeysGenerateStatus.SetText(text)
+	r.ssh.KeysGenerateStatus.SetText(tview.Escape(text))
 }
 
 func (r *Root) cancelSSHKeysGenerate() {

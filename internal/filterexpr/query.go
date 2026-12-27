@@ -192,7 +192,7 @@ const (
 
 type queryToken struct {
 	kind queryTokenKind
-	text string // the raw term text, only meaningful for tokTerm
+	text string // as typed (without a quoted term's quotes)
 }
 
 // queryKeywords maps a case-folded bare word to the operator token it
@@ -222,10 +222,10 @@ func tokenizeQuery(expr string) ([]queryToken, error) {
 		case ' ', '\t', '\n', '\r':
 			i++
 		case '(':
-			toks = append(toks, queryToken{kind: tokLParen})
+			toks = append(toks, queryToken{kind: tokLParen, text: "("})
 			i++
 		case ')':
-			toks = append(toks, queryToken{kind: tokRParen})
+			toks = append(toks, queryToken{kind: tokRParen, text: ")"})
 			i++
 		case '"':
 			j := i + 1
@@ -249,7 +249,7 @@ func tokenizeQuery(expr string) ([]queryToken, error) {
 			}
 			word := string(runes[i:j])
 			if kind, ok := queryKeywords[strings.ToLower(word)]; ok {
-				toks = append(toks, queryToken{kind: kind})
+				toks = append(toks, queryToken{kind: kind, text: word})
 			} else {
 				toks = append(toks, queryToken{kind: tokTerm, text: word})
 			}

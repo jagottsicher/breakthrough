@@ -1,12 +1,13 @@
 // Package search builds and runs the shell commands behind breakthrough's
 // search dialog (see internal/ui/search.go): filename search via find or
-// locate, and optional file-content search via grep, zgrep (gzip
-// contents), or zipgrep (zip contents) — real POSIX tools, shelled out
-// to exactly like this project already does for df (internal/ui's
-// dfSummary) and the bash line itself, rather than a reimplemented Go
-// directory walker. That's also what gives locate its own indexed
-// speed for free, and grep/zgrep/zipgrep their own already-correct
-// content-matching behavior.
+// locate, and optional file-content search via grep — real POSIX tools,
+// shelled out to exactly like this project already does for df
+// (internal/ui's dfSummary) and the bash line itself, rather than a
+// reimplemented Go directory walker. That's also what gives locate its
+// own indexed speed for free, and grep its own already-correct
+// content-matching behavior. Archives are the exception: their members
+// are read with the standard library and only then handed to grep on
+// stdin (see walkArchive for why).
 //
 // Every argv-building function here is a pure function returning
 // []string, deliberately kept separate from actually running anything

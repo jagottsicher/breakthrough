@@ -159,6 +159,9 @@ func tokenizeNetrc(r *os.File) ([]string, error) {
 			}
 			continue
 		}
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue // a comment, as curl reads it; a "#" further along may be part of a password
+		}
 		fields := strings.Fields(line)
 		for i, tok := range fields {
 			tokens = append(tokens, tok)

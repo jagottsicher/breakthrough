@@ -141,3 +141,23 @@ func TestParseSizeToleratesSurroundingWhitespace(t *testing.T) {
 		t.Error("surrounding whitespace should not change the parsed result")
 	}
 }
+
+func TestParseSizeRejectsDanglingAnd(t *testing.T) {
+	for _, expr := range []string{"and", "> 1M and", "and > 1M", "> 1M and and < 5M"} {
+		if _, err := ParseSize(expr); err == nil {
+			t.Errorf("ParseSize(%q) succeeded, want an error", expr)
+		}
+	}
+}
+
+func TestParseSizeHugeValueDoesNotWrapAround(t *testing.T) {
+	for expr, want := range map[string]bool{"> 9000000T": false, "< 9000000T": true} {
+		f, err := ParseSize(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Match(5); got != want {
+			t.Errorf("%q matches 5 bytes = %v, want %v", expr, got, want)
+		}
+	}
+}

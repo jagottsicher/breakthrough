@@ -573,7 +573,7 @@ func (r *Root) captureSSHShellTitleBarMouse(action tview.MouseAction, event *tce
 
 func (r *Root) setSSHShellStatus(text string, color tcell.Color) {
 	r.ssh.ShellStatus.SetTextColor(color)
-	r.ssh.ShellStatus.SetText(text)
+	r.ssh.ShellStatus.SetText(tview.Escape(text))
 }
 
 func (r *Root) cancelSSHShell() {

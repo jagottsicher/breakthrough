@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/jagottsicher/breakthrough/internal/fsops"
 )
@@ -189,48 +192,55 @@ func extractZipFile(f *zip.File, destDir, rel string) error {
 	}
 	defer func() { _ = rc.Close() }() // read-only; nothing to do if this fails
 
-	mode := f.FileInfo().Mode().Perm()
+	modified := f.Modified
+	if modified.Year() < 1980 {
+		modified = time.Time{} // where zip's own dates start; earlier means none was stored
+	}
+	return writeMember(dest, f.FileInfo().Mode().Perm(), modified, rc)
+}
+
+// writeMember writes one member's content to dest with mode (0o644 if the
+// archive stored none) and, unless it's zero, modified as its
+// modification time — silently replacing whatever was there before,
+// matching this package's own already-documented "a name already present
+// at destDir is silently overwritten" contract (see Extract's own doc
+// comment).
+//
+// The content goes to a temporary file next to dest first, renamed into
+// place only once it's complete: a corrupt or truncated member (a zip's
+// checksum is only verified at the very end) must not cost the user the
+// good file it was about to replace. Renaming also replaces a read-only
+// file an earlier extraction left there, which reopening it for writing
+// couldn't.
+func writeMember(dest string, mode os.FileMode, modified time.Time, r io.Reader) error {
 	if mode == 0 {
 		mode = 0o644
 	}
-	out, err := createOverwriting(dest, mode)
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(dest), fmt.Sprintf(".breakthrough-extract-%x", suffix))
+	// Not os.CreateTemp: created with mode directly, the user's own umask
+	// still applies to it.
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	// The explicit Close below is what actually reports a write/flush
-	// failure; this deferred one is only a safety net for the copy error
-	// path, so its own result is deliberately discarded rather than
-	// shadowing whichever error got there first (the same convention
-	// fsops.Copy's own doc comment already establishes).
-	defer func() { _ = out.Close() }()
-
-	if _, err := io.Copy(out, rc); err != nil {
-		return err
+	_, err = io.Copy(out, r)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
 	}
-	return out.Close()
-}
-
-// createOverwriting opens dest for writing, freshly created with mode
-// — silently replacing whatever was there before, matching this
-// package's own already-documented "a name already present at destDir
-// is silently overwritten" contract (see Extract's own doc comment).
-//
-// Removes an existing dest first rather than opening with O_TRUNC on
-// top of it: a member's own stored mode is often read-only (no owner
-// write bit — common for a file an archive deliberately marks
-// non-writable, e.g. a license or a build artifact), and open() only
-// skips the requested-access check against a file's own mode when
-// that file is genuinely new — reopening an *existing* file for
-// O_WRONLY still has to satisfy its current permissions first. A real,
-// reported bug: extracting such a member a second time onto its own
-// previous copy failed with "permission denied" for exactly this
-// reason, even though overwriting it at all was already this
-// package's own intended behavior.
-func createOverwriting(dest string, mode os.FileMode) (*os.File, error) {
-	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
-		return nil, err
+	if err == nil {
+		if !modified.IsZero() {
+			_ = os.Chtimes(tmp, modified, modified) // best-effort, like fsops.Copy's own
+		}
+		err = os.Rename(tmp, dest)
 	}
-	return os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // extractTar streams once through archivePath's own tar body (see
@@ -244,6 +254,8 @@ func extractTar(archivePath string, members []string, destDir string) error {
 	defer closeAll()
 
 	var errs []error
+	links := make(map[string]string) // hard link path -> its target
+	var wanted []wantedTarLink
 	tr := tar.NewReader(f)
 	for {
 		hdr, err := tr.Next()
@@ -251,54 +263,120 @@ func extractTar(archivePath string, members []string, destDir string) error {
 			break
 		}
 		if err != nil {
-			errs = append(errs, err)
-			break
+			// Nothing after this point can be read, by a second pass either.
+			return errors.Join(append(errs, err)...)
 		}
-		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
-			continue // see listTar's own doc comment on why these are the only two kinds tracked at all
+		entryPath := tarMemberPath(hdr.Name)
+		if hdr.Typeflag == tar.TypeLink {
+			links[entryPath] = tarMemberPath(hdr.Linkname) // wanted or not: another link may lead through it
 		}
-		entryPath := path.Clean(strings.TrimSuffix(hdr.Name, "/"))
 		rel, ok := relativeDest(entryPath, members)
 		if !ok {
 			continue
 		}
-		if hdr.Typeflag == tar.TypeDir {
+		switch {
+		case hdr.Typeflag == tar.TypeDir:
 			if err := ensureDir(destDir, rel); err != nil {
 				errs = append(errs, err)
 			}
 			continue
+		case hdr.Typeflag == tar.TypeLink:
+			wanted = append(wanted, wantedTarLink{entryPath: entryPath, rel: rel})
+			continue
+		case !isTarFile(hdr):
+			continue // the same kinds listTar leaves out
 		}
 		if err := extractTarFile(tr, hdr, destDir, rel); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", entryPath, err))
 		}
 	}
+	if len(wanted) > 0 {
+		errs = append(errs, extractTarLinks(archivePath, links, wanted, destDir))
+	}
 	return errors.Join(errs...)
 }
 
-// extractTarFile writes one regular file member, currently positioned
-// at tr, to destDir/rel — preserving hdr's own stored permission bits
-// the same reason extractZipFile preserves a zip member's.
-func extractTarFile(tr *tar.Reader, hdr *tar.Header, destDir, rel string) error {
+// wantedTarLink is one hard link extractTar was asked for: its own path
+// in the archive, and where it belongs under destDir.
+type wantedTarLink struct{ entryPath, rel string }
+
+// extractTarLinks extracts hard links, each as a full copy of its
+// target. A link's own entry has no content, and its target may be a
+// member nobody asked for that already went by in the stream — hence a
+// second pass over the archive, only made when there are links at all.
+func extractTarLinks(archivePath string, links map[string]string, wanted []wantedTarLink, destDir string) error {
+	pending := make(map[string][]wantedTarLink) // by the member that carries the content
+	for _, l := range wanted {
+		target := tarLinkTarget(links, l.entryPath)
+		pending[target] = append(pending[target], l)
+	}
+
+	f, closeAll, err := openTarStream(archivePath)
+	if err != nil {
+		return err
+	}
+	defer closeAll()
+
+	var errs []error
+	tr := tar.NewReader(f)
+	for len(pending) > 0 {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		target := tarMemberPath(hdr.Name)
+		same := pending[target]
+		if len(same) == 0 || !isTarFile(hdr) {
+			continue
+		}
+		delete(pending, target)
+		if err := extractTarFile(tr, hdr, destDir, same[0].rel); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", same[0].entryPath, err))
+			continue
+		}
+		// The stream is used up now; any further link to the same target
+		// is copied from the one just written.
+		for _, l := range same[1:] {
+			if err := copyExtracted(hdr, destDir, same[0].rel, l.rel); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", l.entryPath, err))
+			}
+		}
+	}
+	for _, l := range wanted {
+		if target := tarLinkTarget(links, l.entryPath); slices.Contains(pending[target], l) {
+			errs = append(errs, fmt.Errorf("%s: hard link to %s, which the archive doesn't contain", l.entryPath, links[l.entryPath]))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// copyExtracted writes the already extracted destDir/from to destDir/to
+// as well, with hdr's mode and time.
+func copyExtracted(hdr *tar.Header, destDir, from, to string) error {
+	src, err := resolveDest(destDir, from)
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }() // read-only; nothing to do if this fails
+	return extractTarFile(in, hdr, destDir, to)
+}
+
+// extractTarFile writes one regular file member, its content read from
+// r, to destDir/rel — preserving hdr's own stored permission bits the
+// same reason extractZipFile preserves a zip member's.
+func extractTarFile(r io.Reader, hdr *tar.Header, destDir, rel string) error {
 	dest, err := destFile(destDir, rel)
 	if err != nil {
 		return err
 	}
-	mode := hdr.FileInfo().Mode().Perm()
-	if mode == 0 {
-		mode = 0o644
-	}
-	out, err := createOverwriting(dest, mode)
-	if err != nil {
-		return err
-	}
-	// See extractZipFile's own doc comment on why this deferred Close's
-	// own result is discarded rather than the explicit one below it.
-	defer func() { _ = out.Close() }()
-
-	if _, err := io.Copy(out, tr); err != nil {
-		return err
-	}
-	return out.Close()
+	return writeMember(dest, hdr.FileInfo().Mode().Perm(), hdr.ModTime, r)
 }
 
 // extractSevenZip extracts members out of archivePath via the real 7z
@@ -324,7 +402,7 @@ func extractSevenZip(archivePath string, members []Entry, destDir string) error 
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }() // best-effort temp-dir cleanup
 
-	args := []string{"x", "-y", "-o" + tmpDir, archivePath}
+	args := []string{"x", "-y", "-o" + tmpDir, "--", archivePath} // "--": a member name may start with "-"
 	for _, m := range members {
 		args = append(args, m.Path)
 	}
@@ -357,7 +435,7 @@ func extractRar(archivePath string, members []Entry, destDir string) error {
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }() // best-effort temp-dir cleanup
 
-	args := []string{"x", "-y", archivePath}
+	args := []string{"x", "-y", "--", archivePath} // "--": see extractSevenZip
 	for _, m := range members {
 		if m.IsDir {
 			args = append(args, m.Path+"/*")

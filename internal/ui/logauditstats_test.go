@@ -138,7 +138,7 @@ func TestLogAuditTimelineBuildTextSelectionDoesNotBleedToLaterBuckets(t *testing
 // where most of the width is blank between a few real bursts.
 func TestLogAuditTimelineTextIncludesStartAndEndLabels(t *testing.T) {
 	theme := config.DefaultTheme().Resolve()
-	base := time.Date(2026, 10, 7, 16, 0, 0, 0, time.UTC)
+	base := time.Date(2026, 10, 7, 16, 0, 0, 0, time.Local)
 	entries := []logview.Entry{
 		{Time: base},
 		{Time: base.Add(9 * time.Minute)},

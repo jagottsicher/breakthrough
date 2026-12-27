@@ -379,7 +379,7 @@ func (r *Root) tabStripAnchor() (right, y int) {
 func tabSwitcherRowLabel(i int, path string, current bool, dim tcell.Color) string {
 	// Right-aligned in two columns so the paths line up whether the
 	// number is one digit or two.
-	label := fmt.Sprintf("%2d  %s", i+1, shortenPathLeft(path, tabSwitcherMaxPathWidth))
+	label := fmt.Sprintf("%2d  %s", i+1, tview.Escape(shortenPathLeft(path, tabSwitcherMaxPathWidth)))
 	if current {
 		return fmt.Sprintf("[%s]%s  (current)[-]", colorTag(dim), label)
 	}

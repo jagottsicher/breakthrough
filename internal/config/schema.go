@@ -451,7 +451,7 @@ func SettingDocs() []SettingDoc {
 			Key:         "compress_format",
 			Default:     d.CompressFormat,
 			Kind:        KindEnum,
-			Summary:     `Compress's own last-used archive format: "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", or "tar.zst". Self-adapting.`,
+			Summary:     `Compress's own last-used archive format: "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst", or "7z". Self-adapting.`,
 			Implemented: true,
 		},
 		{
@@ -529,13 +529,6 @@ func SettingDocs() []SettingDoc {
 			Default:     strconv.FormatBool(d.RsyncCompress),
 			Kind:        KindBool,
 			Summary:     "Rsync's own last-used \"Compress data in transit\" (-z) flag. Self-adapting.",
-			Implemented: true,
-		},
-		{
-			Key:         "rsync_delete",
-			Default:     strconv.FormatBool(d.RsyncDelete),
-			Kind:        KindBool,
-			Summary:     "Rsync's own last-used \"Delete extraneous files\" (--delete) flag. Self-adapting.",
 			Implemented: true,
 		},
 		{
@@ -766,7 +759,7 @@ func SettingDocs() []SettingDoc {
 			Key:         "consigliere_provider",
 			Default:     d.ConsigliereProvider,
 			Kind:        KindEnum,
-			Summary:     `Which AI backend the "gC" sidebar's own real provider call uses: "anthropic", "openai", or "deepseek".`,
+			Summary:     `Which AI backend the "gC" sidebar's own real provider call uses: "anthropic", "openai", "deepseek", "gemini", "ollama", or "custom".`,
 			Implemented: true,
 		},
 		// consigliere_api_key_file is deliberately absent here, even

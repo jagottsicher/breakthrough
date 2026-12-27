@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -255,6 +256,7 @@ func (sb *searchBuilder) textField(value, placeholder string, dimmed bool, maxWi
 	if maxWidth > 0 {
 		shown = truncateForDisplay(shown, maxWidth)
 	}
+	shown = tview.Escape(shown) // "[a-z]*" is an ordinary pattern
 	for tview.TaggedStringWidth(shown) < minWidth {
 		shown += " "
 	}
@@ -695,10 +697,9 @@ func (r *Root) rerenderSearchDialog() {
 	// search.Request.IncludeCompressed — see its own doc comment. Own
 	// checkbox in Content's own column, not Filename's: unlike Include
 	// Archives (member *names*), this searches decompressed *content* —
-	// a single compressed file via the matching grep wrapper (zgrep/
-	// bzgrep/xzgrep/zipgrep), or a tar/tar.gz/tar.bz2/tar.xz archive's
-	// own member files, decompressed once and grepped individually (see
-	// internal/search's own archivecontent.go) — covering the same set of
+	// a single compressed file, or the member files of a zip/tar/tar.gz/
+	// tar.bz2/tar.xz archive, each grepped individually (see
+	// internal/search's own contentsearch.go) — covering the same set of
 	// formats Include Archives itself covers, just for content instead
 	// of member names.
 	right.choice(r.search.IncludeCompressed, "Include compressed files", func() { r.search.IncludeCompressed = !r.search.IncludeCompressed })
@@ -1234,6 +1235,7 @@ func (r *Root) dragSearchMouseCapture(action tview.MouseAction, event *tcell.Eve
 // next real runSearch resets the header's own color back to normal
 // (see Panel.setSearchStatusColor) before showing anything else.
 func (r *Root) showSearchError(msg string) {
+	r.startSearchHere()
 	r.cancelSearch()
 	r.hideOverlay() // close the form, revealing the panel underneath
 	r.panel.showSearchResults()
@@ -1454,28 +1456,19 @@ func (r *Root) runSearch() {
 		req.NameMode = filenameMode
 	}
 
+	r.startSearchHere()
 	r.cancelSearch()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.search.Cancel = cancel
 
-	// Set here, not inside the req literal above: it closes over ctx,
-	// which doesn't exist yet at that point. Runs on whichever
-	// background goroutine is actually doing the work (the directory-
-	// progress walk, or one of several concurrent archive-listing
-	// workers — see search.Request.OnProgress's own doc comment), so
-	// the ctx.Err() check guards against a stale update landing after
-	// this same search has already been cancelled or superseded by a
-	// newer one — the same guard every other post-search UI update in
-	// this file already applies (see e.g. streamSearchResults).
-	req.OnProgress = func(path string) {
-		r.app.QueueUpdateDraw(func() {
-			if ctx.Err() != nil {
-				return
-			}
-			r.search.CurrentPos = path
-			r.renderSearchStatus()
-		})
-	}
+	// Called from whichever background goroutine is actually doing the
+	// work (the directory-progress walk, or one of several concurrent
+	// archive-listing workers — see search.Request.OnProgress's own doc
+	// comment), once per directory. Only remembers the latest one for
+	// animateSearchProgress to show on its next tick: queueing a redraw
+	// per directory made the walk wait for the screen.
+	var currentPos atomic.Pointer[string]
+	req.OnProgress = func(path string) { currentPos.Store(&path) }
 
 	r.hideOverlay() // close the form, revealing the panel underneath
 	r.panel.showSearchResults()
@@ -1515,7 +1508,7 @@ func (r *Root) runSearch() {
 		r.cancelSearch()
 		r.renderSearchStatus()
 	}
-	r.safeGo("search progress animation", onPanic, func() { r.animateSearchProgress(ctx) })
+	r.safeGo("search progress animation", onPanic, func() { r.animateSearchProgress(ctx, &currentPos) })
 	results, errs := searchRun(ctx, req)
 	r.safeGo("search", onPanic, func() { r.streamSearchResults(ctx, req, results, errs) })
 }
@@ -1535,7 +1528,7 @@ var searchRun = search.Run
 // — the same ticker-driven "in progress" animation computeHashes' own
 // animateHashProgress already uses, reusing hashAnimationFrames
 // directly rather than a second, separately-defined set of frames.
-func (r *Root) animateSearchProgress(ctx context.Context) {
+func (r *Root) animateSearchProgress(ctx context.Context, currentPos *atomic.Pointer[string]) {
 	ticker := time.NewTicker(hashAnimationInterval)
 	defer ticker.Stop()
 	for {
@@ -1549,6 +1542,9 @@ func (r *Root) animateSearchProgress(ctx context.Context) {
 					return
 				}
 				r.search.AnimFrame++
+				if pos := currentPos.Load(); pos != nil {
+					r.search.CurrentPos = *pos
+				}
 				r.renderSearchStatus()
 			})
 		case <-ctx.Done():
@@ -1606,7 +1602,7 @@ const searchEscHint = "(Esc: close)"
 // renderSearchStatus's own doc comment on why its own live line needs
 // setSearchStatusLive instead).
 func (r *Root) setSearchStatus(text string) {
-	r.panel.setSearchStatus(strings.TrimSpace(text + " " + searchEscHint))
+	r.searchTarget().setSearchStatus(strings.TrimSpace(text + " " + searchEscHint))
 }
 
 // setSearchStatusLive is renderSearchStatus's own variant: prefix (the
@@ -1618,7 +1614,7 @@ func (r *Root) setSearchStatus(text string) {
 // frame instead keeps its own on-screen position stable regardless of
 // how long detail currently is.
 func (r *Root) setSearchStatusLive(prefix, detail string) {
-	r.panel.setSearchStatus(strings.TrimSpace(prefix + " " + searchEscHint + " " + detail))
+	r.searchTarget().setSearchStatus(strings.TrimSpace(prefix + " " + searchEscHint + " " + detail))
 }
 
 // noSearchResultsText is folded into the final status line (see
@@ -1637,66 +1633,118 @@ func noSearchResultsText(req search.Request) string {
 	return "Done — 0 found"
 }
 
+// searchRenderInterval is the shortest time between two redraws while
+// results stream in. The very first result always shows immediately.
+const searchRenderInterval = 150 * time.Millisecond
+
+// maxSearchResults is where a search stops by itself: far more hits than
+// anyone scrolls through, and every one of them costs memory and time on
+// every redraw — a content search for "e" across a home directory easily
+// finds millions. The final status line says so.
+const maxSearchResults = 50_000
+
 // streamSearchResults drains results/errs (see search.Run) on a
-// background goroutine, appending each match to the panel via
-// QueueUpdateDraw — the same "background work, draw updates queued
-// onto the UI goroutine" shape StartClock's own ticker already uses.
-// Every queued update first checks ctx.Err(): once a newer search has
-// cancelled this one (see cancelSearch/runSearch), any of this
-// goroutine's own updates still sitting in the queue skip themselves
-// instead of appending stale results (or a stale error) on top of the
-// new search's own, already-cleared listing. Each arriving result also
+// background goroutine, adding matches to the panel in batches (see
+// batchSearchResults) via QueueUpdateDraw — the same "background work,
+// draw updates queued onto the UI goroutine" shape StartClock's own
+// ticker already uses. Every queued update first checks ctx.Err(): once
+// a newer search has cancelled this one (see cancelSearch/runSearch),
+// any of this goroutine's own updates still sitting in the queue skip
+// themselves instead of appending stale results (or a stale error) on
+// top of the new search's own, already-cleared listing. Each batch also
 // updates search.LastDir — see renderSearchStatus.
-//
-// The status line's own animation stops and settles on a final
-// "Done — N found" once the search is over — noSearchResultsText(req)
-// instead, specifically for N == 0, since an empty listing on its own
-// reads exactly like a real directory that's simply empty, not "your
-// search found nothing" (see its own doc comment).
 func (r *Root) streamSearchResults(ctx context.Context, req search.Request, results <-chan search.Result, errs <-chan error) {
-	count := 0
-	for res := range results {
-		res := res // captured per-iteration, not the shared loop variable
-		count++
+	count, limited := batchSearchResults(ctx, results, maxSearchResults, func(batch []searchResultEntry) {
 		r.app.QueueUpdateDraw(func() {
 			if ctx.Err() != nil {
 				return
 			}
-			r.search.LastDir = filepath.Dir(res.Path)
-			r.panel.appendSearchResult(res)
+			r.search.LastDir = filepath.Dir(batch[len(batch)-1].Name)
+			r.searchTarget().appendSearchResults(batch)
 		})
-	}
-	if err := <-errs; err != nil {
-		r.app.QueueUpdateDraw(func() {
-			if ctx.Err() != nil {
-				return
-			}
-			r.showError(err)
-			// See below: animateSearchProgress's own ticker otherwise
-			// keeps running (and overwriting whatever's set here) until
-			// something else eventually cancels it.
-			r.cancelSearch()
-		})
-		return
+	})
+	var err error
+	if !limited { // a limited search is still running, so errs isn't closed yet
+		select {
+		case err = <-errs:
+		case <-ctx.Done():
+		}
 	}
 	r.app.QueueUpdateDraw(func() {
 		if ctx.Err() != nil {
 			return
 		}
-		status := fmt.Sprintf("Done — %d found", count)
-		if count == 0 {
-			status = noSearchResultsText(req)
-		}
-		r.setSearchStatus(status)
-		// The search itself is over, but nothing else would ever stop
-		// animateSearchProgress's own ticker on its own — cancelSearch
-		// is otherwise only called by a *newer* search starting, or the
-		// dialog closing, both of which are still in the future here.
-		// Left running, it would silently overwrite the "Done" text set
-		// just above with the next animation frame within
-		// hashAnimationInterval.
-		r.cancelSearch()
+		r.finishSearch(req, count, limited, err)
 	})
+}
+
+// batchSearchResults collects results and hands them to show in batches,
+// until results closes, ctx is done, or limit is reached (limited then
+// reports true). show is expected to block until the batch is on screen;
+// the pause after it grows with how long that took, so even a listing
+// that has become slow to redraw leaves the UI most of the time free to
+// react to input.
+func batchSearchResults(ctx context.Context, results <-chan search.Result, limit int, show func([]searchResultEntry)) (count int, limited bool) {
+	var pending []searchResultEntry
+	var pause <-chan time.Time // nil: free to show right away
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		start := time.Now()
+		show(pending)
+		pending = nil
+		pause = time.After(max(searchRenderInterval, 5*time.Since(start)))
+	}
+	for {
+		select {
+		case res, ok := <-results:
+			if !ok {
+				flush()
+				return count, false
+			}
+			pending = append(pending, newSearchResultEntry(res))
+			count++
+			if count == limit {
+				flush()
+				return count, true
+			}
+			if pause == nil {
+				flush()
+			}
+		case <-pause:
+			pause = nil
+			flush()
+		case <-ctx.Done():
+			return count, false
+		}
+	}
+}
+
+// finishSearch settles the status line once a search is over: "Done — N
+// found", noSearchResultsText(req) for none at all (an empty listing on
+// its own reads exactly like a real directory that's simply empty, not
+// "your search found nothing"), or, in the same red showSearchError
+// uses, why it couldn't run.
+func (r *Root) finishSearch(req search.Request, count int, limited bool, err error) {
+	switch {
+	case err != nil:
+		r.searchTarget().setSearchStatusColor(r.theme.EntryError)
+		r.setSearchStatus("Search failed — " + tview.Escape(err.Error()))
+	case limited:
+		r.setSearchStatus(fmt.Sprintf("Stopped after %d found — narrow the search to see the rest", count))
+	case count == 0:
+		r.setSearchStatus(noSearchResultsText(req))
+	default:
+		r.setSearchStatus(fmt.Sprintf("Done — %d found", count))
+	}
+	// The search itself is over, but nothing else would ever stop
+	// animateSearchProgress's own ticker on its own — cancelSearch is
+	// otherwise only called by a *newer* search starting, or the dialog
+	// closing. Left running, it would silently overwrite the text set
+	// just above within hashAnimationInterval. For a limited search this
+	// is also what actually stops it.
+	r.cancelSearch()
 }
 
 // applySearchTheme themes the Search/Find dialog — guarded the same

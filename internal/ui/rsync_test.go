@@ -1048,7 +1048,6 @@ func TestResetRsyncFormSeedsFlagsFromSettings(t *testing.T) {
 	r.settings.RsyncCopyContents = true
 	r.settings.RsyncArchive = false
 	r.settings.RsyncCompress = true
-	r.settings.RsyncDelete = true
 	r.settings.RsyncDryRun = true
 
 	r.openRsync()
@@ -1060,8 +1059,8 @@ func TestResetRsyncFormSeedsFlagsFromSettings(t *testing.T) {
 		t.Error("rsync.Flags[Archive] = true, want it seeded false from settings")
 	case !r.rsync.Flags[rsyncLabelCompress]:
 		t.Error("rsync.Flags[Compress] = false, want it seeded true from settings")
-	case !r.rsync.Flags[rsyncLabelDelete]:
-		t.Error("rsync.Flags[Delete] = false, want it seeded true from settings")
+	case r.rsync.Flags[rsyncLabelDelete]:
+		t.Error("rsync.Flags[Delete] = true, want it to always start off")
 	case !r.rsync.Flags[rsyncLabelDryRun]:
 		t.Error("rsync.Flags[DryRun] = false, want it seeded true from settings")
 	}
@@ -1083,9 +1082,10 @@ func TestRunRsyncWritesBackTheChosenFlagsAsTheNewDefault(t *testing.T) {
 	r.toggleRsyncFlag(rsyncLabelDelete)
 
 	r.runRsync()
+	r.acceptConfirm() // --delete asks first
 
-	if !r.settings.RsyncCompress || !r.settings.RsyncDelete {
-		t.Errorf("settings.RsyncCompress/RsyncDelete = %v/%v, want both true", r.settings.RsyncCompress, r.settings.RsyncDelete)
+	if !r.settings.RsyncCompress {
+		t.Error("settings.RsyncCompress = false, want true")
 	}
 	if !r.settings.RsyncArchive {
 		t.Errorf("settings.RsyncArchive = %v, want the untouched default true", r.settings.RsyncArchive)
@@ -1095,7 +1095,7 @@ func TestRunRsyncWritesBackTheChosenFlagsAsTheNewDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading persisted config: %v", err)
 	}
-	for _, want := range []string{"rsync_compress = true", "rsync_delete = true", "rsync_archive = true"} {
+	for _, want := range []string{"rsync_compress = true", "rsync_archive = true"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("persisted config missing %q; got:\n%s", want, data)
 		}

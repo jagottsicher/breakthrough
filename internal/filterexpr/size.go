@@ -2,6 +2,7 @@ package filterexpr
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -94,6 +95,9 @@ func ParseSize(expr string) (SizeFilter, error) {
 	parts := splitOnAnd(expr)
 	clauses := make([]sizeClause, 0, len(parts))
 	for _, part := range parts {
+		if part == "" {
+			return SizeFilter{}, fmt.Errorf("filterexpr: %q needs a comparison on both sides of \"and\"", expr)
+		}
 		clause, err := parseSizeClause(part)
 		if err != nil {
 			return SizeFilter{}, err
@@ -143,7 +147,11 @@ func parseSizeClause(s string) (sizeClause, error) {
 		return sizeClause{}, fmt.Errorf("filterexpr: %q is not a valid number", numText)
 	}
 
-	return sizeClause{op: op, bytes: int64(n * float64(multiplier))}, nil
+	size := n * float64(multiplier)
+	if size >= math.MaxInt64 { // converting it would wrap around to a negative size
+		return sizeClause{op: op, bytes: math.MaxInt64}, nil
+	}
+	return sizeClause{op: op, bytes: int64(size)}, nil
 }
 
 // cutComparator splits the longest recognized comparator off the front

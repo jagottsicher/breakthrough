@@ -55,7 +55,7 @@ func (r *Root) newPastePauseDialog() *tview.List {
 	l.SetHighlightFullLine(true)
 	l.SetBorderPadding(0, 0, 1, 1)
 	l.AddItem("Continue", "", 0, r.resumePastePause)
-	l.AddItem("Cancel current job, keep queue", "", 0, r.cancelPastePauseKeepQueue)
+	l.AddItem("Cancel current job, keep queue", "", 0, r.cancelPausedPaste)
 	l.AddItem("Cancel everything", "", 0, r.cancelPastePauseEverything)
 	l.SetDoneFunc(r.resumePastePause) // Escape - the one non-destructive answer
 	return l
@@ -76,6 +76,7 @@ func (r *Root) requestPastePause() {
 		return
 	}
 	job.pause()
+	r.pastePauseJob = job
 	r.operations.SetState(job.opID, operations.StatePaused)
 	r.renderPastePauseDialog(job)
 	r.resizePastePauseDialog()
@@ -173,8 +174,26 @@ func (r *Root) resumePastePause() {
 // (r.pasteJob set to nil below), unlike resumePastePause's own case
 // where the job survives and a stranded job.current would matter.
 func (r *Root) cancelPastePauseKeepQueue() {
-	job := r.pasteJob
 	r.hideOverlay()
+	r.cancelPasteKeepQueue()
+}
+
+// cancelPausedPaste is the dialog's own way into
+// cancelPastePauseKeepQueue: the paused job's last file may have finished
+// while the dialog was open, and the next queued one, which the user
+// never asked to stop, taken its place.
+func (r *Root) cancelPausedPaste() {
+	if r.pasteJob != r.pastePauseJob {
+		r.hideOverlay()
+		return
+	}
+	r.cancelPastePauseKeepQueue()
+}
+
+// cancelPasteKeepQueue stops the running paste and starts the next queued
+// one, without touching whatever overlay is open.
+func (r *Root) cancelPasteKeepQueue() {
+	job := r.pasteJob
 	if job == nil {
 		return
 	}

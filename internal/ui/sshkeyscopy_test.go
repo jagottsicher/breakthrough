@@ -148,7 +148,7 @@ func TestApplySSHKeysCopyLogsActionAndClosesTheForm(t *testing.T) {
 
 	orig := runSSHKeysTestCommand
 	t.Cleanup(func() { runSSHKeysTestCommand = orig })
-	runSSHKeysTestCommand = func(string) error { return nil } // simulate a working passwordless check
+	runSSHKeysTestCommand = func(string) (string, error) { return "", nil } // simulate a working passwordless check
 
 	// r.app.Suspend is a no-op without a real terminal (Application.Run
 	// was never called), the same acknowledged limitation
@@ -176,7 +176,7 @@ func TestApplySSHKeysCopyReportsAFailedPasswordlessTest(t *testing.T) {
 
 	orig := runSSHKeysTestCommand
 	t.Cleanup(func() { runSSHKeysTestCommand = orig })
-	runSSHKeysTestCommand = func(string) error { return errors.New("Permission denied") }
+	runSSHKeysTestCommand = func(string) (string, error) { return "", errors.New("Permission denied") }
 
 	r.applySSHKeysCopy("example.com", 22, "jens", filepath.Join(os.Getenv("HOME"), ".ssh", "id_ed25519"), "ssh 'jens@example.com' 'true'")
 
@@ -186,5 +186,21 @@ func TestApplySSHKeysCopyReportsAFailedPasswordlessTest(t *testing.T) {
 	}
 	if r.activePage != confirmPage {
 		t.Errorf("activePage = %q, want the one-button acknowledgement dialog reporting the failed test", r.activePage)
+	}
+}
+
+// TestApplySSHKeysCopyNoticesThatAnotherKeyGotIn: getting in proves nothing
+// about the new key if ssh's own config offered an older one as well.
+func TestApplySSHKeysCopyNoticesThatAnotherKeyGotIn(t *testing.T) {
+	r := newSSHKeysCopyTestRoot(t, []sshkeys.KeyPair{{Name: "id_ed25519", HasPrivate: true, HasPublic: true}})
+	readLog := attachTestActivityLog(t, r)
+	orig := runSSHKeysTestCommand
+	t.Cleanup(func() { runSSHKeysTestCommand = orig })
+	runSSHKeysTestCommand = func(string) (string, error) {
+		return "debug1: Server accepts key: /old/key RSA SHA256:abc explicit\n", nil
+	}
+	r.applySSHKeysCopy("example.com", 22, "jens", "/new/key", "ssh 'jens@example.com' 'true'")
+	if got := readLog(); !strings.Contains(got, "not yet working") || !strings.Contains(got, "/old/key") {
+		t.Errorf("log = %q, want the other key reported, not a success", got)
 	}
 }

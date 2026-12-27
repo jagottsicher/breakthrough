@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/jagottsicher/breakthrough/internal/session"
 )
 
 // ParseFile reads path as a flat "key = value" file with "#"-prefixed
@@ -287,15 +290,15 @@ func ParseFile(path string) (values map[string]string, warnings []string, err er
 //     writes its command back here, the same way it already prefilled
 //     the next open within a session (see internal/ui's
 //     lastOpenWithCommand) — now surviving a restart too.
-//   - rsync_copy_contents, rsync_archive, rsync_compress, rsync_delete,
+//   - rsync_copy_contents, rsync_archive, rsync_compress,
 //     rsync_dry_run: Rsync's own last-used flag combination (see
 //     internal/ui's rsyncFlagOrder). rsync_archive defaults to true
 //     (rsync's own conventional "just copy it properly" default); the
-//     other four default to false — rsync_delete in particular, since a
-//     flag that can permanently remove files at the destination must
-//     never be silently pre-enabled just because a previous run happened
-//     to use it. Self-adapting: running Rsync (in the foreground or in
-//     the background) writes every one of these five back here.
+//     other three default to false. Self-adapting: running Rsync (in the
+//     foreground or in the background) writes every one of these four
+//     back here. --delete is deliberately not among them: a flag that can
+//     permanently remove files at the destination must never be silently
+//     pre-enabled just because a previous run happened to use it.
 //   - sed_regex, sed_extended_regex, sed_case_insensitive, sed_global,
 //     sed_backup: Sed Replace's own last-used flag combination (see
 //     internal/ui's sedFlagOrder). sed_global defaults to true (replace
@@ -555,7 +558,6 @@ type Settings struct {
 	RsyncCopyContents bool
 	RsyncArchive      bool
 	RsyncCompress     bool
-	RsyncDelete       bool
 	RsyncDryRun       bool
 
 	SedRegex           bool
@@ -904,7 +906,6 @@ func DefaultSettings() Settings {
 		RsyncCopyContents: false,
 		RsyncArchive:      true,
 		RsyncCompress:     false,
-		RsyncDelete:       false,
 		RsyncDryRun:       false,
 
 		SedRegex:           false,
@@ -965,6 +966,15 @@ func DefaultSettings() Settings {
 // ignoring a typo'd key or a malformed value.
 func (s *Settings) apply(key, value string) error {
 	parseBool := func(dst *bool) error {
+		// "yes"/"no" are what the shipped config file's own header offers.
+		switch strings.ToLower(value) {
+		case "yes":
+			*dst = true
+			return nil
+		case "no":
+			*dst = false
+			return nil
+		}
 		b, err := strconv.ParseBool(value)
 		if err != nil {
 			return fmt.Errorf("invalid boolean for %q: %q", key, value)
@@ -1124,7 +1134,7 @@ func (s *Settings) apply(key, value string) error {
 	case "rsync_compress":
 		return parseBool(&s.RsyncCompress)
 	case "rsync_delete":
-		return parseBool(&s.RsyncDelete)
+		return nil // earlier versions wrote it; --delete is never remembered any more
 	case "rsync_dry_run":
 		return parseBool(&s.RsyncDryRun)
 	case "sed_regex":
@@ -1517,7 +1527,9 @@ func sortedKeys(values map[string]string) []string {
 // SetKey updates key's value in path's own "key = value" file,
 // preserving every other line — comments, ordering, blank lines —
 // exactly as it was: an existing assignment line for key is replaced in
-// place; if none exists, "key = value" is appended. The file and its
+// place; if none exists, "key = value" is appended. Where a hand-edited
+// file sets key more than once, the last line is the one that counts
+// (see UnsetKey), so that one is replaced and the others go. The file and its
 // parent directory are created if they don't exist yet (e.g. the user's
 // config directory on a first run — see UserDir). Written via a temp
 // file plus rename in the same directory, so a crash mid-write can't
@@ -1529,24 +1541,34 @@ func SetKey(path, key, value string) error {
 	}
 
 	assignment := key + " = " + value
-	replaced := false
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "#") {
-			continue
+	kept := make([]string, 0, len(lines)+1)
+	at := -1 // where in kept the assignment goes
+	for _, line := range lines {
+		if assignsKey(line, key) {
+			if at >= 0 {
+				kept = slices.Delete(kept, at, at+1)
+			}
+			at = len(kept)
+			line = assignment
 		}
-		k, _, ok := strings.Cut(trimmed, "=")
-		if ok && strings.TrimSpace(k) == key {
-			lines[i] = assignment
-			replaced = true
-			break
-		}
+		kept = append(kept, line)
 	}
-	if !replaced {
-		lines = append(lines, assignment)
+	if at < 0 {
+		kept = append(kept, assignment)
 	}
 
-	return writeConfigLines(path, lines)
+	return writeConfigLines(path, kept)
+}
+
+// assignsKey reports whether line is an active (not commented-out)
+// assignment to key.
+func assignsKey(line, key string) bool {
+	line = strings.TrimSpace(line)
+	if strings.HasPrefix(line, "#") {
+		return false
+	}
+	k, _, ok := strings.Cut(line, "=")
+	return ok && strings.TrimSpace(k) == key
 }
 
 // UnsetKey removes key's own assignment line from path, preserving
@@ -1579,12 +1601,9 @@ func UnsetKey(path, key string) error {
 	kept := make([]string, 0, len(lines))
 	removed := false
 	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") {
-			if k, _, ok := strings.Cut(trimmed, "="); ok && strings.TrimSpace(k) == key {
-				removed = true
-				continue
-			}
+		if assignsKey(line, key) {
+			removed = true
+			continue
 		}
 		kept = append(kept, line)
 	}
@@ -1639,35 +1658,15 @@ func readConfigLines(path string) ([]string, error) {
 // creating the parent directory if needed — the shared back half of
 // SetKey/UnsetKey/EnsureUserFile.
 //
-// Via a temp file plus rename in the same directory, so a crash
-// mid-write can't leave a half-written config behind.
+// Atomic, and keeping a symlinked config a symlink, see
+// session.WriteFileAtomic. An existing file keeps its permissions.
 func writeConfigLines(path string, lines []string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".breakthrough-config-*")
-	if err != nil {
-		return err
+	perm := os.FileMode(0o600)
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
 	}
-	tmpPath := tmp.Name()
-	content := strings.Join(lines, "\n") + "\n"
-	if _, err := tmp.WriteString(content); err != nil {
-		// Best-effort cleanup: the write itself already failed, so
-		// that's the error worth reporting — a failure removing the
-		// half-written temp file too isn't worth masking it with (it
-		// just leaves a stray file behind, not a correctness problem).
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return session.WriteFileAtomic(path, []byte(strings.Join(lines, "\n")+"\n"), perm)
 }

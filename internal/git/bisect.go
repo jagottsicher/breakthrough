@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -21,7 +20,7 @@ import (
 // breakthrough, and come back), so any boolean this package's own
 // caller kept itself would go stale the moment that happened.
 func BisectInProgress(root string) bool {
-	_, err := os.Stat(filepath.Join(root, ".git", "BISECT_START"))
+	_, err := os.Stat(filepath.Join(gitDir(root), "BISECT_START"))
 	return err == nil
 }
 
@@ -59,11 +58,11 @@ func BisectReset(ctx context.Context, root string) (string, error) {
 // stderr on failure the same way run() does for everything else in
 // this package.
 func runBisect(ctx context.Context, root string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "bisect"}, args...)...)
+	cmd := gitCmd(ctx, root, append([]string{"bisect"}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

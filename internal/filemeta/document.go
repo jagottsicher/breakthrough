@@ -199,6 +199,11 @@ func ForEPUB(path string) ([]Field, error) {
 
 var errZipEntryNotFound = fmt.Errorf("zip entry not found")
 
+// maxMetadataEntry is how much of one metadata file is ever read: these
+// are a few KB in any real document, while a crafted archive can unpack
+// a tiny one to gigabytes.
+const maxMetadataEntry = 4 << 20
+
 func unmarshalZipEntry(zr *zip.ReadCloser, name string, v any) error {
 	for _, f := range zr.File {
 		if f.Name != name {
@@ -209,9 +214,12 @@ func unmarshalZipEntry(zr *zip.ReadCloser, name string, v any) error {
 			return err
 		}
 		defer func() { _ = rc.Close() }()
-		data, err := io.ReadAll(rc)
+		data, err := io.ReadAll(io.LimitReader(rc, maxMetadataEntry+1))
 		if err != nil {
 			return err
+		}
+		if len(data) > maxMetadataEntry {
+			return fmt.Errorf("%s: implausibly large for a metadata file", name)
 		}
 		return xml.Unmarshal(data, v)
 	}

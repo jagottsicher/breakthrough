@@ -38,20 +38,3 @@ func LocateRegexAvailable() bool {
 // app; find is the option that's always current, at the cost of
 // walking the filesystem live instead of a prebuilt index.
 const LocateDatabaseCaveat = "locate searches a prebuilt index (updatedb) — may not reflect very recent changes"
-
-// ZgrepAvailable reports whether zgrep can be found on $PATH — always
-// installed alongside gzip on every platform this app targets, but
-// checked rather than assumed, the same as LocateAvailable.
-func ZgrepAvailable() bool {
-	_, err := exec.LookPath("zgrep")
-	return err == nil
-}
-
-// ZipgrepAvailable reports whether zipgrep can be found on $PATH —
-// part of Info-Zip's unzip package, not guaranteed to be installed
-// (unlike zgrep/gzip) even on a system that otherwise has zip/unzip
-// themselves.
-func ZipgrepAvailable() bool {
-	_, err := exec.LookPath("zipgrep")
-	return err == nil
-}

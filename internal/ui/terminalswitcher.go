@@ -511,7 +511,7 @@ func (r *Root) terminalStripAnchor() (right, y int) {
 // and marked "(current)" the identical way the tab switcher already
 // marks the tab you're currently on.
 func terminalSwitcherRowLabel(row int, label string, current bool, dim tcell.Color) string {
-	text := fmt.Sprintf("%2d  %s", row+1, label)
+	text := fmt.Sprintf("%2d  %s", row+1, tview.Escape(label))
 	if current {
 		return fmt.Sprintf("[%s]%s  (current)[-]", colorTag(dim), text)
 	}

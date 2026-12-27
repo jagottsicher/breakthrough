@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,7 +17,7 @@ import (
 // this host", OUTPUT for outgoing — FORWARD (routed-through traffic)
 // and every other table (nat, mangle, raw) are a router/NAT concern
 // outside this screen's own "what reaches or leaves this host" scope.
-func ParseIPTablesSave(output string) ([]Rule, error) {
+func ParseIPTablesSave(output string) []Rule {
 	var rules []Rule
 	table := ""
 	orderIn, orderOut := 1, 1
@@ -39,7 +40,7 @@ func ParseIPTablesSave(output string) ([]Rule, error) {
 			continue
 		}
 
-		fields := strings.Fields(line)
+		fields := iptablesFields(line)
 		if len(fields) < 2 {
 			continue
 		}
@@ -48,41 +49,45 @@ func ParseIPTablesSave(output string) ([]Rule, error) {
 			continue
 		}
 
-		rule, err := parseIPTablesRuleFields(fields[2:])
-		if err != nil {
-			return nil, fmt.Errorf("iptables-save: %w (line %q)", err, line)
+		for _, rule := range parseIPTablesRuleFields(fields[2:]) {
+			rule.Chain = chain
+			rule.Raw = line
+			if chain == "INPUT" {
+				rule.Direction = DirectionIn
+				rule.Order = orderIn
+				orderIn++
+			} else {
+				rule.Direction = DirectionOut
+				rule.Order = orderOut
+				orderOut++
+			}
+			rules = append(rules, rule)
 		}
-		rule.Chain = chain
-		rule.Raw = line
-		if chain == "INPUT" {
-			rule.Direction = DirectionIn
-			rule.Order = orderIn
-			orderIn++
-		} else {
-			rule.Direction = DirectionOut
-			rule.Order = orderOut
-			orderOut++
-		}
-		rules = append(rules, rule)
 	}
-	return rules, nil
+	return rules
 }
 
 // parseIPTablesRuleFields reads one rule's own already-tokenized match
 // flags (everything after "-A <chain>"). Unrecognized flags (an
 // extension module's own option this package doesn't model yet, "!"
 // negation, ...) are kept out of the normalized Rule fields but never
-// dropped from Raw, so the rule as a whole still shows up rather than
-// vanishing — this project's own "report it, don't swallow it"
-// principle applied to a match type this package simply doesn't
-// understand yet, same as an unrecognized nftables expression (see
-// nft.go).
-func parseIPTablesRuleFields(fields []string) (Rule, error) {
-	var r Rule
-	r.Action = ActionAllow // set from -j below; ACCEPT is the common case
+// dropped from Raw, and mark the rule Partial, so the rule as a whole
+// still shows up rather than vanishing — this project's own "report it,
+// don't swallow it" principle applied to a match type this package simply
+// doesn't understand yet, same as an unrecognized nftables expression (see
+// nft.go). Returns one Rule per port for a multiport rule.
+func parseIPTablesRuleFields(fields []string) []Rule {
+	r := Rule{Backend: BackendIPTables, Family: familyIPv4}
+	r.Action = ActionLog // no -j at all: the rule only counts
+	var ports []portRange
+	negated := false
 
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
+		if f == "!" {
+			negated = true
+			continue
+		}
 		next := func() string {
 			i++
 			if i < len(fields) {
@@ -90,9 +95,20 @@ func parseIPTablesRuleFields(fields []string) (Rule, error) {
 			}
 			return ""
 		}
+		if negated {
+			// "! -s 10.0.0.0/8" means everything *but* that address: no
+			// field here can say so, and showing the address without the
+			// "not" would say the opposite.
+			negated = false
+			r.Partial = true
+			next()
+			continue
+		}
 		switch f {
 		case "-p", "--protocol":
-			r.Protocol = next()
+			if r.Protocol = next(); r.Protocol == "all" {
+				r.Protocol = ""
+			}
 		case "-s", "--source":
 			r.Source = strings.TrimSuffix(next(), "/32")
 		case "-d", "--destination":
@@ -101,12 +117,21 @@ func parseIPTablesRuleFields(fields []string) (Rule, error) {
 			r.Interface = next()
 		case "-o", "--out-interface":
 			r.Interface = next()
-		case "--dport", "--destination-port":
-			from, to, err := parseIPTablesPortSpec(next())
-			if err != nil {
-				return r, err
+		case "--dport", "--destination-port", "--dports", "--destination-ports":
+			for _, spec := range strings.Split(next(), ",") {
+				from, to, err := parseIPTablesPortSpec(spec)
+				if err != nil {
+					r.Partial = true
+					continue
+				}
+				ports = append(ports, portRange{from, to})
 			}
-			r.PortFrom, r.PortTo = from, to
+		case "--ctstate", "--state":
+			r.State = normalizeStates(strings.Split(next(), ","))
+		case "-m", "--match":
+			next() // only loads a module; its own options decide what it matches
+		case "--comment", "--reject-with":
+			next() // changes nothing about what the rule matches
 		case "-j", "--jump":
 			switch strings.ToUpper(next()) {
 			case "ACCEPT":
@@ -115,10 +140,63 @@ func parseIPTablesRuleFields(fields []string) (Rule, error) {
 				r.Action = ActionDeny
 			case "REJECT":
 				r.Action = ActionReject
+			case "LOG", "NFLOG", "MARK", "CONNMARK", "TRACE":
+				r.Action = ActionLog
+			default:
+				r.Action, r.Partial = ActionOther, true
+			}
+		case "-g", "--goto":
+			next()
+			r.Action, r.Partial = ActionOther, true
+		default:
+			if strings.HasPrefix(f, "-") {
+				r.Partial = true
 			}
 		}
 	}
-	return r, nil
+	return perPortRange(r, ports)
+}
+
+// normalizeStates turns a list of connection states into Rule.State's own
+// sorted, comma-separated form.
+func normalizeStates(states []string) string {
+	out := make([]string, len(states))
+	for i, s := range states {
+		out[i] = strings.ToLower(strings.TrimSpace(s))
+	}
+	slices.Sort(out)
+	return strings.Join(slices.Compact(out), ",")
+}
+
+// iptablesFields splits one iptables-save line into its arguments, keeping
+// a double-quoted one (a --comment, in practice) together.
+func iptablesFields(line string) []string {
+	var fields []string
+	var cur strings.Builder
+	inField, quoted := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case quoted && c == '\\' && i+1 < len(line):
+			i++
+			cur.WriteByte(line[i])
+		case c == '"':
+			quoted, inField = !quoted, true
+		case !quoted && (c == ' ' || c == '\t'):
+			if inField {
+				fields = append(fields, cur.String())
+				cur.Reset()
+				inField = false
+			}
+		default:
+			cur.WriteByte(c)
+			inField = true
+		}
+	}
+	if inField {
+		fields = append(fields, cur.String())
+	}
+	return fields
 }
 
 // parseIPTablesPortSpec reads iptables' own "22" or "6000:6063" (colon,
@@ -193,6 +271,9 @@ func iptablesRuleCommand(flag string, spec NewRuleSpec) (string, error) {
 	}
 	if !spec.HasAnyPort() && spec.Protocol == "" {
 		return "", fmt.Errorf("iptables: a port requires an explicit protocol (tcp or udp)")
+	}
+	if addrFamily(spec.Source) == familyIPv6 || addrFamily(spec.Destination) == familyIPv6 {
+		return "", fmt.Errorf("iptables: only handles IPv4 — use ip6tables by hand for an IPv6 rule")
 	}
 
 	var b strings.Builder

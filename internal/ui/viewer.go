@@ -269,7 +269,7 @@ func (r *Root) applyRemoteLookDownload(remotePath, localPath string, cleanup fun
 		return
 	}
 
-	if viewer.LooksLikeVideoPath(remotePath) {
+	if viewer.LooksLikeVideoPath(localPath) { // keeps remotePath's own extension, and can be looked into
 		r.hideOverlay()
 		defer cleanup()
 		r.playVideoFullscreen(localPath)

@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rivo/tview"
 
@@ -234,173 +236,270 @@ func TestApplyFirewallAddRuleLogsActionAndReloadsSnapshot(t *testing.T) {
 	}
 }
 
-func TestApplyFirewallAddRuleArmsRollbackWhenSSHRelevantOverSSH(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
-	t.Setenv("SSH_TTY", "")
+// fakeFirewallGuard stands in for firewall.Guard, whose own behavior
+// (against a fake sudo/ufw) is firewall's guard_test.go's job.
+type fakeFirewallGuard struct {
+	status firewall.GuardStatus
+	kept   bool
+	closed bool
+}
 
-	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
-	r.openFirewallAddRule()
-	attachTestActivityLog(t, r)
+func (g *fakeFirewallGuard) Command(backend firewall.Backend, spec firewall.NewRuleSpec) ([]string, error) {
+	command, err := firewall.AddRuleCommand(backend, spec)
+	return []string{"sudo", command}, err
+}
+func (g *fakeFirewallGuard) Keep() error { g.kept = true; return nil }
+func (g *fakeFirewallGuard) Status() (firewall.GuardStatus, time.Time, error) {
+	return g.status, time.Now(), nil
+}
+func (g *fakeFirewallGuard) Close() { g.closed = true }
 
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionDeny, PortFrom: 22, PortTo: 22}
+// fakeFirewallGuards makes every guarded rule use a fake, returning them in
+// the order they were created. runErr is what running the command reports.
+func fakeFirewallGuards(t *testing.T, initial firewall.GuardStatus, runErr error) *[]*fakeFirewallGuard {
+	t.Helper()
+	var guards []*fakeFirewallGuard
+	origNew, origRun := newFirewallGuard, runFirewallGuard
+	t.Cleanup(func() { newFirewallGuard, runFirewallGuard = origNew, origRun })
+	newFirewallGuard = func(time.Duration) (firewallGuard, error) {
+		g := &fakeFirewallGuard{}
+		guards = append(guards, g)
+		return g, nil
+	}
+	runFirewallGuard = func(*Root, []string, string) error {
+		guards[len(guards)-1].status = initial
+		return runErr
+	}
+	return &guards
+}
+
+func denyPort(port int) firewall.NewRuleSpec {
+	return firewall.NewRuleSpec{Action: firewall.ActionDeny, Protocol: "tcp", PortFrom: port, PortTo: port}
+}
+
+// addFirewallRuleForTest applies spec the way a confirmed form does.
+func addFirewallRuleForTest(t *testing.T, r *Root, spec firewall.NewRuleSpec) string {
+	t.Helper()
 	command, err := firewall.UFWAddRuleCommand(spec)
 	if err != nil {
-		t.Fatalf("UFWAddRuleCommand: %v", err)
+		t.Fatal(err)
 	}
-
+	r.openFirewallAddRule()
 	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
 	t.Cleanup(func() {
-		if r.firewall.RollbackTimer != nil {
-			r.firewall.RollbackTimer.Stop()
-		}
 		if r.firewall.RollbackCancel != nil {
 			r.firewall.RollbackCancel()
 		}
 	})
+	return command
+}
 
-	if r.firewall.RollbackTimer == nil {
-		t.Fatal("firewall.RollbackTimer is nil, want an armed rollback for an SSH-relevant Deny rule applied over SSH")
+func overSSH(t *testing.T, port string) {
+	t.Helper()
+	t.Setenv("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 "+port)
+	t.Setenv("SSH_TTY", "")
+}
+
+func TestApplyFirewallAddRuleGuardsASSHRelevantRuleOverSSH(t *testing.T) {
+	overSSH(t, "2222") // the session's own port, not just 22
+	guards := fakeFirewallGuards(t, firewall.GuardArmed, nil)
+	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
+	attachTestActivityLog(t, r)
+
+	command := addFirewallRuleForTest(t, r, denyPort(2222))
+
+	if len(*guards) != 1 || len(r.firewall.Rollbacks) != 1 {
+		t.Fatalf("%d guards, %d pending rollbacks; want one of each", len(*guards), len(r.firewall.Rollbacks))
 	}
 	if r.activePage != firewallRollbackPage {
 		t.Errorf("activePage = %q, want the rollback countdown overlay", r.activePage)
 	}
+	if got := r.firewall.RollbackText.GetText(true); !strings.Contains(got, command) || !strings.Contains(got, "Reverts automatically") {
+		t.Errorf("overlay = %q, want it to name the rule and the revert", got)
+	}
 }
 
-func TestApplyFirewallAddRuleDoesNotArmRollbackWithoutSSH(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "")
-	t.Setenv("SSH_TTY", "")
-
+func TestSubmitFirewallAddRuleAnnouncesTheAutomaticRevert(t *testing.T) {
+	overSSH(t, "22")
 	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
 	r.openFirewallAddRule()
+	r.firewall.AddRuleAction, r.firewall.AddRulePortText, r.firewall.AddRuleProtocol = firewall.ActionDeny, "22", "tcp"
+	r.submitFirewallAddRule()
+	if got := r.confirmDialogTitleBar.GetText(true); !strings.Contains(got, "reverts itself after 30s") {
+		t.Errorf("confirm text = %q, want it to mention the automatic revert", got)
+	}
+}
+
+func TestApplyFirewallAddRuleNeedsNoGuard(t *testing.T) {
+	allow := denyPort(22)
+	allow.Action = firewall.ActionAllow // can never itself cut off an existing session
+	for _, c := range []struct {
+		name, connection string
+		spec             firewall.NewRuleSpec
+	}{
+		{"without SSH", "", denyPort(22)},
+		{"allow", "10.0.0.1 50000 10.0.0.2 22", allow},
+		{"other port", "10.0.0.1 50000 10.0.0.2 22", denyPort(80)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SSH_CONNECTION", c.connection)
+			t.Setenv("SSH_TTY", "")
+			guards := fakeFirewallGuards(t, firewall.GuardArmed, nil)
+			r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
+			attachTestActivityLog(t, r)
+			addFirewallRuleForTest(t, r, c.spec)
+			if len(*guards) != 0 || len(r.firewall.Rollbacks) != 0 {
+				t.Error("a rollback was armed, want none")
+			}
+		})
+	}
+}
+
+func TestApplyGuardedFirewallRuleThatChangedNothing(t *testing.T) {
+	overSSH(t, "22")
+	for name, runErr := range map[string]error{"already existed": nil, "failed": errors.New("exit status 1")} {
+		t.Run(name, func(t *testing.T) {
+			guards := fakeFirewallGuards(t, firewall.GuardNone, runErr)
+			r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
+			attachTestActivityLog(t, r)
+			addFirewallRuleForTest(t, r, denyPort(22))
+			if len(r.firewall.Rollbacks) != 0 || !(*guards)[0].closed {
+				t.Error("a rollback is pending for a rule that isn't there")
+			}
+			if got := r.activePage == errorPage; got != (runErr != nil) {
+				t.Errorf("activePage = %q with run error %v", r.activePage, runErr)
+			}
+		})
+	}
+}
+
+// TestASecondGuardedRuleKeepsTheFirstOnesRollback: each rule stays pending
+// on its own, and "keep" decides them one after the other.
+func TestASecondGuardedRuleKeepsTheFirstOnesRollback(t *testing.T) {
+	overSSH(t, "2222")
+	guards := fakeFirewallGuards(t, firewall.GuardArmed, nil)
+	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
 	attachTestActivityLog(t, r)
+	addFirewallRuleForTest(t, r, denyPort(22))
+	r.hideOverlay() // Escape only hides the countdown
+	second := addFirewallRuleForTest(t, r, denyPort(2222))
 
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionDeny, PortFrom: 22, PortTo: 22}
-	command, err := firewall.UFWAddRuleCommand(spec)
-	if err != nil {
-		t.Fatalf("UFWAddRuleCommand: %v", err)
+	if len(r.firewall.Rollbacks) != 2 || (*guards)[0].closed {
+		t.Fatalf("%d pending rollbacks, want both rules'", len(r.firewall.Rollbacks))
 	}
-
-	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
-
-	if r.firewall.RollbackTimer != nil {
-		t.Error("firewall.RollbackTimer armed without an active SSH session, want it left nil")
-	}
-}
-
-func TestApplyFirewallAddRuleDoesNotArmRollbackForAllow(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
-	t.Setenv("SSH_TTY", "")
-
-	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
-	r.openFirewallAddRule()
-	attachTestActivityLog(t, r)
-
-	// An Allow rule can never itself cut off an existing session — only
-	// Deny/Reject can (see applyFirewallAddRule's own Action check).
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionAllow, PortFrom: 22, PortTo: 22}
-	command, err := firewall.UFWAddRuleCommand(spec)
-	if err != nil {
-		t.Fatalf("UFWAddRuleCommand: %v", err)
-	}
-
-	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
-
-	if r.firewall.RollbackTimer != nil {
-		t.Error("firewall.RollbackTimer armed for an Allow rule, want it left nil")
-	}
-}
-
-func TestKeepFirewallRuleStopsTheTimerAndLogs(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
-	t.Setenv("SSH_TTY", "")
-
-	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
-	r.openFirewallAddRule()
-	readLog := attachTestActivityLog(t, r)
-
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionDeny, PortFrom: 22, PortTo: 22}
-	command, _ := firewall.UFWAddRuleCommand(spec)
-	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
-	if r.firewall.RollbackTimer == nil {
-		t.Fatal("rollback not armed, precondition for this test failed")
-	}
-
 	r.keepFirewallRule()
-
-	if r.firewall.RollbackTimer != nil {
-		t.Error("keepFirewallRule left firewall.RollbackTimer set, want it cleared")
+	if !(*guards)[0].kept || (*guards)[1].kept {
+		t.Error("keep should have reached the first rule's guard only")
 	}
-	if r.activePage == firewallRollbackPage {
-		t.Error("keepFirewallRule left the countdown overlay open")
+	if got := r.firewall.RollbackText.GetText(true); r.activePage != firewallRollbackPage || !strings.Contains(got, second) {
+		t.Errorf("page %q, text %q; want the overlay to move on to the second rule", r.activePage, got)
 	}
-	if got := readLog(); !strings.Contains(got, "kept") {
-		t.Errorf("log = %q, want an entry noting the rule was kept", got)
-	}
-}
-
-func TestRollbackFirewallRuleRunsDeleteAndReportsIt(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
-	t.Setenv("SSH_TTY", "")
-
-	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
-	r.openFirewallAddRule()
-	readLog := attachTestActivityLog(t, r)
-
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionDeny, PortFrom: 22, PortTo: 22}
-	command, _ := firewall.UFWAddRuleCommand(spec)
-	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
-	if r.firewall.RollbackTimer == nil {
-		t.Fatal("rollback not armed, precondition for this test failed")
-	}
-	r.firewall.RollbackTimer.Stop() // don't race the real timer — call the same action it would fire directly
-
-	r.rollbackFirewallRule()
-
-	want, err := firewall.UFWDeleteRuleCommand(spec)
-	if err != nil {
-		t.Fatalf("UFWDeleteRuleCommand: %v", err)
-	}
-	got := readLog()
-	if !strings.Contains(got, string(activitylog.CategoryFirewall)) || !strings.Contains(got, want) {
-		t.Errorf("log = %q, want a firewall entry mentioning the rollback command %q", got, want)
-	}
-	if r.activePage != errorPage {
-		t.Errorf("activePage = %q, want the reverted-rule notice", r.activePage)
+	r.keepFirewallRule()
+	if !(*guards)[1].kept || r.activePage == firewallRollbackPage {
+		t.Error("the second keep should have reached the second guard and closed the overlay")
 	}
 }
 
-// TestRollbackFirewallRulePushesANotification pins the self-lockout
-// rollback's own trigger from feature_ideas.txt's "3a.
-// Benachrichtigungen": firing automatically means the user may well be
-// looking elsewhere, so it must survive past the countdown overlay
-// closing.
-func TestRollbackFirewallRulePushesANotification(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
-	t.Setenv("SSH_TTY", "")
-
+func TestSubmitFirewallAddRuleRefusesTheSameTrafficWhilePending(t *testing.T) {
+	overSSH(t, "22")
+	fakeFirewallGuards(t, firewall.GuardArmed, nil)
 	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
-	r.openFirewallAddRule()
 	attachTestActivityLog(t, r)
-	readNotify := attachTestNotify(t, r)
+	addFirewallRuleForTest(t, r, denyPort(22))
+	r.hideOverlay()
 
-	spec := firewall.NewRuleSpec{Direction: firewall.DirectionIn, Action: firewall.ActionDeny, PortFrom: 22, PortTo: 22}
-	command, _ := firewall.UFWAddRuleCommand(spec)
-	r.applyFirewallAddRule(firewall.BackendUFW, spec, command)
-	if r.firewall.RollbackTimer == nil {
-		t.Fatal("rollback not armed, precondition for this test failed")
-	}
-	r.firewall.RollbackTimer.Stop() // don't race the real timer — call the same action it would fire directly
+	r.openFirewallAddRule()
+	r.firewall.AddRuleAction, r.firewall.AddRulePortText, r.firewall.AddRuleProtocol = firewall.ActionReject, "22", "tcp"
+	r.submitFirewallAddRule()
 
-	r.rollbackFirewallRule()
+	if r.activePage != firewallAddRulePage || !strings.Contains(r.firewall.AddRuleStatus.GetText(true), "still waiting") {
+		t.Errorf("page %q, status %q; want a refusal in place", r.activePage, r.firewall.AddRuleStatus.GetText(true))
+	}
+}
 
-	got := readNotify()
-	if len(got) != 1 {
-		t.Fatalf("got %d notifications, want 1", len(got))
+// TestFirewallRollbackOutcomes pins that every way a guard can end is
+// reported, and only a guard's own word counts.
+func TestFirewallRollbackOutcomes(t *testing.T) {
+	overSSH(t, "22")
+	for _, c := range []struct {
+		status    firewall.GuardStatus
+		wantLog   string
+		wantLevel notify.Level
+		wantNote  bool
+		wantError bool
+	}{
+		{firewall.GuardKept, "kept", 0, false, false},
+		{firewall.GuardReverted, "reverted", notify.LevelInfo, true, true},
+		{firewall.GuardGone, "already removed", notify.LevelInfo, true, false},
+		{firewall.GuardFailed, "failed", notify.LevelError, true, true},
+		{firewall.GuardNone, "failed", notify.LevelError, true, true}, // vanished without a word
+	} {
+		t.Run(string(c.status), func(t *testing.T) {
+			guards := fakeFirewallGuards(t, firewall.GuardArmed, nil)
+			r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
+			readLog := attachTestActivityLog(t, r)
+			readNotify := attachTestNotify(t, r)
+			command := addFirewallRuleForTest(t, r, denyPort(22))
+
+			r.pollFirewallRollbacks()
+			if len(r.firewall.Rollbacks) != 1 {
+				t.Fatal("a still armed guard was given up on")
+			}
+			(*guards)[0].status = c.status
+			r.pollFirewallRollbacks()
+
+			if len(r.firewall.Rollbacks) != 0 || r.firewall.RollbackCancel != nil || !(*guards)[0].closed {
+				t.Error("the finished rollback is still pending")
+			}
+			if got := readLog(); !strings.Contains(got, c.wantLog) || !strings.Contains(got, command) {
+				t.Errorf("log = %q, want %q and the command", got, c.wantLog)
+			}
+			notes := readNotify()
+			if (len(notes) == 1) != c.wantNote || (c.wantNote && notes[0].Level != c.wantLevel) {
+				t.Errorf("notifications = %+v", notes)
+			}
+			wantPage := firewallPage
+			if c.wantError {
+				wantPage = errorPage
+			}
+			if r.activePage != wantPage {
+				t.Errorf("activePage = %q, want %q", r.activePage, wantPage)
+			}
+		})
 	}
-	if got[0].Level != notify.LevelInfo || got[0].Category != notify.CategoryFirewall {
-		t.Errorf("got %+v, want LevelInfo/CategoryFirewall", got[0])
+}
+
+func TestFirewallRollbackThatNeverReportsIsAFailure(t *testing.T) {
+	overSSH(t, "22")
+	fakeFirewallGuards(t, firewall.GuardArmed, nil)
+	r := newFirewallAddRuleTestRoot(t, firewall.BackendUFW)
+	readLog := attachTestActivityLog(t, r)
+	addFirewallRuleForTest(t, r, denyPort(22))
+	r.firewall.Rollbacks[0].Deadline = time.Now().Add(-firewallRollbackGrace - time.Second)
+	r.pollFirewallRollbacks()
+	if got := readLog(); !strings.Contains(got, "failed") {
+		t.Errorf("log = %q, want the silent revert reported as failed", got)
 	}
-	if !strings.Contains(got[0].Text, "reverted") {
-		t.Errorf("text = %q, want it to mention the automatic revert", got[0].Text)
+}
+
+// TestOpenFirewallAddRuleWithoutReadableRules: ufw being active is known
+// even without root, and sudo is all that adding a rule needs.
+func TestOpenFirewallAddRuleWithoutReadableRules(t *testing.T) {
+	r, err := NewRoot(tview.NewApplication(), fixtureDir(t))
+	if err != nil {
+		t.Fatalf("NewRoot: %v", err)
+	}
+	isolateFirewallRead(t, firewall.Snapshot{Backend: firewall.BackendUFW}, errors.New("needs root"))
+	r.openFirewall()
+	r.openFirewallAddRule()
+	if r.activePage != firewallAddRulePage {
+		t.Errorf("activePage = %q, want the form", r.activePage)
+	}
+
+	isolateFirewallRead(t, firewall.Snapshot{}, errors.New("needs root"))
+	r.openFirewall()
+	r.openFirewallAddRule()
+	if got := strings.Join(strings.Fields(r.errorView.GetText(true)), " "); r.activePage != errorPage || !strings.Contains(got, "needs root") {
+		t.Errorf("page %q, error %q; want the real reason, not \"no backend\"", r.activePage, got)
 	}
 }

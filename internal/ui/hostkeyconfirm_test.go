@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/rivo/tview"
+
+	"github.com/jagottsicher/breakthrough/internal/remotefs"
 )
 
 // resolveHostKeyConfirm is askHostKeyTrust's own directly-testable
@@ -73,4 +75,43 @@ func TestResolveHostKeyConfirmDeclineSendsFalse(t *testing.T) {
 func TestResolveHostKeyConfirmWithNoPendingPromptDoesNotPanic(t *testing.T) {
 	r := newTestRootWithHostKeyConfirmOpen(t)
 	r.resolveHostKeyConfirm(true) // hostKeyConfirmResponse is nil throughout — must not panic
+}
+
+// TestDismissingTheHostKeyPromptDeclines covers closing the prompt
+// without choosing (Ctrl+C, a click outside): Dial is blocked on the
+// answer, so without one the Connect dialog would say "Connecting…"
+// forever.
+func TestDismissingTheHostKeyPromptDeclines(t *testing.T) {
+	r := newTestRootForConnect(t)
+	r.openConnectDialog(remotefs.Connection{Host: "example.com"}, connectDialogModeNew)
+	resp := make(chan bool, 1)
+	r.showHostKeyPrompt("example.com", "ssh-ed25519", "SHA256:x", resp)
+
+	r.RequestCancel()
+
+	select {
+	case got := <-resp:
+		if got {
+			t.Error("dismissing the prompt trusted the key")
+		}
+	default:
+		t.Fatal("dismissing the prompt never answered it")
+	}
+	if r.activePage != connectDialogPage {
+		t.Errorf("activePage = %q, want the Connect dialog still open", r.activePage)
+	}
+	if !r.connect.Layout.HasFocus() {
+		t.Error("the Connect dialog did not get the focus back")
+	}
+}
+
+func TestAcceptingTheHostKeyPromptOverTheConnectDialog(t *testing.T) {
+	r := newTestRootForConnect(t)
+	r.openConnectDialog(remotefs.Connection{Host: "example.com"}, connectDialogModeNew)
+	resp := make(chan bool, 1)
+	r.showHostKeyPrompt("example.com", "ssh-ed25519", "SHA256:x", resp)
+	r.resolveHostKeyConfirm(true)
+	if got := <-resp; !got {
+		t.Error("accepting the prompt was answered with a decline")
+	}
 }

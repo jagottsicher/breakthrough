@@ -1,6 +1,8 @@
 package firewall
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,10 +40,7 @@ Anywhere                   ALLOW OUT   Anywhere
 `
 
 func TestParseUFWStatusVerbose(t *testing.T) {
-	rules, err := ParseUFWStatusVerbose(realUFWStatusVerbose)
-	if err != nil {
-		t.Fatalf("ParseUFWStatusVerbose: %v", err)
-	}
+	rules := ParseUFWStatusVerbose(realUFWStatusVerbose)
 	// 1 (22/tcp) + 1 (22/tcp v6) + 2 (80,443/tcp) + 1 (192.168.1.0/24 deny)
 	// + 1 (eth0-scoped) + 1 (outbound any) = 7
 	if len(rules) != 7 {
@@ -96,10 +95,7 @@ func TestParseUFWStatusVerbose(t *testing.T) {
 }
 
 func TestParseUFWStatusVerboseInactiveHasNoRules(t *testing.T) {
-	rules, err := ParseUFWStatusVerbose("Status: inactive\n")
-	if err != nil {
-		t.Fatalf("ParseUFWStatusVerbose: %v", err)
-	}
+	rules := ParseUFWStatusVerbose("Status: inactive\n")
 	if rules != nil {
 		t.Errorf("got %v, want nil for an inactive/ruleless status", rules)
 	}
@@ -108,34 +104,23 @@ func TestParseUFWStatusVerboseInactiveHasNoRules(t *testing.T) {
 func TestParsePortList(t *testing.T) {
 	cases := []struct {
 		in        string
-		wantPorts []int
+		wantPorts []portRange
 		wantProto string
 		wantOK    bool
 	}{
-		{"22/tcp", []int{22}, "tcp", true},
-		{"22", []int{22}, "", true},
-		{"80,443/tcp", []int{80, 443}, "tcp", true},
+		{"22/tcp", []portRange{{22, 22}}, "tcp", true},
+		{"22", []portRange{{22, 22}}, "", true},
+		{"80,443/tcp", []portRange{{80, 80}, {443, 443}}, "tcp", true},
+		{"6000:6063/tcp", []portRange{{6000, 6063}}, "tcp", true},
 		{"not-a-port", nil, "", false},
 	}
 	for _, c := range cases {
 		ports, proto, ok := parsePortList(c.in)
-		if ok != c.wantOK || proto != c.wantProto || !intSliceEqual(ports, c.wantPorts) {
+		if ok != c.wantOK || proto != c.wantProto || !slices.Equal(ports, c.wantPorts) {
 			t.Errorf("parsePortList(%q) = %v, %q, %v; want %v, %q, %v",
 				c.in, ports, proto, ok, c.wantPorts, c.wantProto, c.wantOK)
 		}
 	}
-}
-
-func intSliceEqual(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // TestUFWAddRuleCommandBuildsTheRealInvocation pins the exact command
@@ -174,17 +159,16 @@ func TestUFWAddRuleCommandDefaultsEverythingUnsetToAny(t *testing.T) {
 	}
 }
 
-// TestUFWAddRuleCommandRendersAPortRangeWithADash pins the one place
-// ufw's own port-range notation differs from iptables' (see
-// TestIPTablesAddRuleCommandRendersAPortRangeWithAColon).
-func TestUFWAddRuleCommandRendersAPortRangeWithADash(t *testing.T) {
-	spec := NewRuleSpec{PortFrom: 6000, PortTo: 6063}
+// TestUFWAddRuleCommandRendersAPortRangeWithAColon pins ufw's own range
+// notation: it answers "6000-6063" with "Bad port".
+func TestUFWAddRuleCommandRendersAPortRangeWithAColon(t *testing.T) {
+	spec := NewRuleSpec{Protocol: "tcp", PortFrom: 6000, PortTo: 6063}
 	got, err := UFWAddRuleCommand(spec)
 	if err != nil {
 		t.Fatalf("UFWAddRuleCommand: %v", err)
 	}
-	if !strings.Contains(got, "port 6000-6063") {
-		t.Errorf("UFWAddRuleCommand = %q, want it to contain %q", got, "port 6000-6063")
+	if !strings.Contains(got, "port 6000:6063 proto tcp") {
+		t.Errorf("UFWAddRuleCommand = %q, want it to contain %q", got, "port 6000:6063 proto tcp")
 	}
 }
 
@@ -217,5 +201,94 @@ func TestUFWDeleteRuleCommandInsertsDeleteRightAfterUFW(t *testing.T) {
 	want := strings.Replace(add, "ufw ", "ufw delete ", 1)
 	if del != want {
 		t.Errorf("UFWDeleteRuleCommand = %q, want %q", del, want)
+	}
+}
+
+func TestUFWAddRuleCommandRefusesARangeWithoutProtocol(t *testing.T) {
+	if _, err := UFWAddRuleCommand(NewRuleSpec{PortFrom: 6000, PortTo: 6063}); err == nil {
+		t.Error("UFWAddRuleCommand accepted a port range without tcp or udp")
+	}
+}
+
+// ufwTable wraps rows, formatted the way ufw's own source does it
+// ("%-26s %-12s%-26s%s%s"), in a complete status output.
+func ufwTable(rows ...[4]string) string {
+	var b strings.Builder
+	b.WriteString("Status: active\n\nTo                         Action      From\n--                         ------      ----\n")
+	for _, r := range rows {
+		fmt.Fprintf(&b, "%-26s %-12s%-26s%s\n", r[0], r[1], r[2], r[3])
+	}
+	return b.String()
+}
+
+// TestParseUFWStatusVerboseRealRowShapes covers every row shape ufw's own
+// get_status can print beyond the plain ones above. Before, some of them
+// made the whole table unreadable and others came out as the wrong rule.
+func TestParseUFWStatusVerboseRealRowShapes(t *testing.T) {
+	cases := []struct {
+		name string
+		row  [4]string
+		want Rule
+	}{
+		{"comment", [4]string{"22/tcp", "ALLOW IN", "Anywhere", " # my ssh"},
+			Rule{Protocol: "tcp", PortFrom: 22, PortTo: 22, Family: "ip"}},
+		{"log", [4]string{"22/tcp", "DENY IN", "Anywhere", " (log)"},
+			Rule{Action: ActionDeny, Protocol: "tcp", PortFrom: 22, PortTo: 22, Family: "ip"}},
+		{"wider than its column", [4]string{"192.168.100.100 8080:8090/tcp", "ALLOW IN", "Anywhere", ""},
+			Rule{Protocol: "tcp", PortFrom: 8080, PortTo: 8090, Destination: "192.168.100.100", Family: "ip"}},
+		{"app profile", [4]string{"22/tcp (OpenSSH (v6))", "ALLOW IN", "Anywhere (v6)", ""},
+			Rule{Protocol: "tcp", PortFrom: 22, PortTo: 22, Family: "ip6"}},
+		{"protocol only", [4]string{"Anywhere/tcp", "DENY IN", "Anywhere/tcp", ""},
+			Rule{Action: ActionDeny, Protocol: "tcp", Family: "ip"}},
+		{"IPv6 address", [4]string{"2001:db8::1 22/tcp", "ALLOW IN", "2001:db8::/32", ""},
+			Rule{Protocol: "tcp", PortFrom: 22, PortTo: 22, Destination: "2001:db8::1", Source: "2001:db8::/32", Family: "ip6"}},
+		{"outgoing interface", [4]string{"22/tcp", "DENY OUT", "Anywhere on eth0", ""},
+			Rule{Direction: DirectionOut, Action: ActionDeny, Protocol: "tcp", PortFrom: 22, PortTo: 22, Interface: "eth0", Family: "ip"}},
+		{"source port", [4]string{"22/tcp", "ALLOW IN", "10.0.0.0/8 1024/tcp", ""},
+			Rule{Protocol: "tcp", PortFrom: 22, PortTo: 22, Source: "10.0.0.0/8", Family: "ip", Partial: true}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rules := ParseUFWStatusVerbose(ufwTable(c.row))
+			if len(rules) != 1 {
+				t.Fatalf("got %d rules, want 1: %+v", len(rules), rules)
+			}
+			got := rules[0]
+			got.Raw = ""
+			c.want.Order, c.want.Backend = 1, BackendUFW
+			if got != c.want {
+				t.Errorf("got  %+v\nwant %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestParseUFWStatusVerboseSkipsRoutedRows(t *testing.T) {
+	rules := ParseUFWStatusVerbose(ufwTable([4]string{"22/tcp", "ALLOW FWD", "Anywhere", ""}))
+	if len(rules) != 0 {
+		t.Errorf("got %+v, want nothing: routed traffic is neither incoming nor outgoing", rules)
+	}
+}
+
+// TestParseUFWStatusVerboseKeepsTheRestWhenOneRowIsUnreadable: one row
+// nobody anticipated must not hide every other rule.
+func TestParseUFWStatusVerboseKeepsTheRestWhenOneRowIsUnreadable(t *testing.T) {
+	out := ufwTable([4]string{"22/tcp", "ALLOW IN", "Anywhere", ""}) + "something else entirely\n"
+	rules := ParseUFWStatusVerbose(out)
+	if len(rules) != 2 {
+		t.Fatalf("got %d rules, want 2: %+v", len(rules), rules)
+	}
+	if !rules[1].Partial || rules[1].Action != ActionOther || rules[1].Raw != "something else entirely" {
+		t.Errorf("unreadable row = %+v, want it kept as a partial rule with its own text", rules[1])
+	}
+}
+
+func TestAnnotateShadowsKeepsIPv4AndIPv6Apart(t *testing.T) {
+	rules := AnnotateShadows(ParseUFWStatusVerbose(ufwTable(
+		[4]string{"22/tcp", "ALLOW IN", "Anywhere", ""},
+		[4]string{"22/tcp (v6)", "ALLOW IN", "Anywhere (v6)", ""},
+	)))
+	if rules[1].ShadowedByOrder != 0 {
+		t.Errorf("the IPv6 twin is marked shadowed by the IPv4 rule, but only it matches IPv6")
 	}
 }

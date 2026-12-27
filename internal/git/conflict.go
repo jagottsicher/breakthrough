@@ -54,7 +54,7 @@ func (op Operation) String() string {
 // git itself refuses to start either while another is active — so their
 // relative order below doesn't matter.
 func InProgressOperation(root string) Operation {
-	gitDir := filepath.Join(root, ".git")
+	gitDir := gitDir(root)
 	switch {
 	case dirExists(filepath.Join(gitDir, "rebase-merge")), dirExists(filepath.Join(gitDir, "rebase-apply")):
 		return OperationRebase
@@ -67,6 +67,25 @@ func InProgressOperation(root string) Operation {
 	default:
 		return OperationNone
 	}
+}
+
+// gitDir returns the directory root's own state files live in. That is
+// root/.git only for a main working tree: in a linked worktree or a
+// submodule, .git is a file naming the real one ("gitdir: <path>").
+func gitDir(root string) string {
+	path := filepath.Join(root, ".git")
+	data, err := os.ReadFile(path) // fails on the ordinary directory
+	if err != nil {
+		return path
+	}
+	dir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return path
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	return dir
 }
 
 func fileExists(path string) bool {
@@ -113,7 +132,7 @@ type ConflictSection struct {
 // file's full, unmodified text, straight off disk — see
 // UntrackedContent for the equivalent read for an untracked path). A
 // line is only ever recognized as a marker at the exact start of a
-// line and only in the fixed `<<<<<<<` → `=======` → `>>>>>>>` order —
+// line and only in the fixed `<<<<<<<` → (`|||||||` →) `=======` → `>>>>>>>` order —
 // real conflict markers are always exactly seven repeated characters
 // followed by either nothing or a single space and a label, per
 // git's own `merge.conflictStyle` output; a shorter run (e.g. a
@@ -131,8 +150,13 @@ func ParseConflicts(content string) []ConflictSection {
 		}
 		sec := ConflictSection{Start: i, OursLabel: conflictMarkerLabel(lines[i], "<<<<<<<")}
 		i++
-		for i < len(lines) && !isConflictMarker(lines[i], "=======") {
+		for i < len(lines) && !isConflictMarker(lines[i], "=======") && !isConflictMarker(lines[i], "|||||||") {
 			sec.Ours = append(sec.Ours, lines[i])
+			i++
+		}
+		// merge.conflictStyle=diff3/zdiff3 adds the common ancestor's own
+		// text between the two sides: part of neither.
+		for i < len(lines) && !isConflictMarker(lines[i], "=======") {
 			i++
 		}
 		if i >= len(lines) {
@@ -161,12 +185,12 @@ func isConflictMarker(line, marker string) bool {
 	if !strings.HasPrefix(line, marker) {
 		return false
 	}
-	rest := line[len(marker):]
+	rest := strings.TrimSuffix(line[len(marker):], "\r") // git ends the markers of a CRLF file the same way
 	return rest == "" || strings.HasPrefix(rest, " ")
 }
 
 func conflictMarkerLabel(line, marker string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(line, marker), " ")
+	return strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(line, marker), "\r"), " ")
 }
 
 // ResolveConflict rewrites content by replacing exactly the section at

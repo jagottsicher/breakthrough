@@ -9,6 +9,13 @@ welcome — this is early-stage and there's a lot to build.
 
 - Go, matching the version in [`go.mod`](go.mod) or newer
 - `git`
+- [`golangci-lint`](https://golangci-lint.run/) v2.16.0, for `make lint` and
+  `make check`
+- a patched `go-callvis`, for `make generate` and `make check`. The original
+  draws a different graph on every run, which CI rejects. Build it with the
+  commands in the "Regenerate callgraph" step of
+  [`callgraph.yml`](.github/workflows/callgraph.yml); the reason is in
+  [`.github/callgraph-patches`](.github/callgraph-patches/README.md)
 
 ## Local setup
 

@@ -94,11 +94,13 @@ func (f MtimeFilter) Match(t time.Time) bool {
 // to time.Now() inside):
 //
 //   - "before <moment>" — modified strictly before moment
-//   - "after <moment>" — modified strictly after moment
+//   - "after <moment>" — modified strictly after moment; after a bare day
+//     means after that whole day
 //   - "between <moment> and <moment>" — modified between the two,
 //     inclusive, in either order (whichever moment is actually earlier
 //     is always treated as the range's own start, regardless of which
-//     one was written first)
+//     one was written first); an end given as just a day or a month
+//     includes all of it, not merely its very first instant
 //   - a bare moment on its own, with no before/after/between keyword —
 //     shorthand for "after (now - moment)", i.e. "modified within the
 //     last ...": "last 7 days" and "7 days" mean exactly the same thing
@@ -123,9 +125,14 @@ func ParseMtime(expr string, now time.Time) (MtimeFilter, error) {
 		return MtimeFilter{match: func(t time.Time) bool { return t.Before(moment) }}, nil
 
 	case strings.HasPrefix(lower, "after "):
-		moment, err := parseMoment(expr[len("after "):], now)
+		moment, end, err := parsePeriod(expr[len("after "):], now)
 		if err != nil {
 			return MtimeFilter{}, err
+		}
+		// "after" a day means once it's over. A bare month stays its first
+		// instant, an established meaning of its own.
+		if end.Sub(moment) < 26*time.Hour { // the longest day: 25 hours, when clocks go back
+			moment = end
 		}
 		return MtimeFilter{match: func(t time.Time) bool { return t.After(moment) }}, nil
 
@@ -134,17 +141,19 @@ func ParseMtime(expr string, now time.Time) (MtimeFilter, error) {
 		if len(parts) != 2 {
 			return MtimeFilter{}, fmt.Errorf("filterexpr: %q needs exactly two moments joined by \"and\" (\"between X and Y\")", expr)
 		}
-		a, err := parseMoment(parts[0], now)
+		start, end, err := parsePeriod(parts[0], now)
 		if err != nil {
 			return MtimeFilter{}, err
 		}
-		b, err := parseMoment(parts[1], now)
+		start2, end2, err := parsePeriod(parts[1], now)
 		if err != nil {
 			return MtimeFilter{}, err
 		}
-		start, end := a, b
-		if end.Before(start) {
-			start, end = end, start
+		if start2.Before(start) {
+			start = start2
+		}
+		if end2.After(end) {
+			end = end2
 		}
 		return MtimeFilter{match: func(t time.Time) bool {
 			return !t.Before(start) && !t.After(end)
@@ -168,34 +177,49 @@ func ParseMtime(expr string, now time.Time) (MtimeFilter, error) {
 // absoluteLayouts) — into a real instant, measuring any relative
 // clause backward from now.
 func parseMoment(s string, now time.Time) (time.Time, error) {
+	t, _, err := parsePeriod(s, now)
+	return t, err
+}
+
+// parsePeriod is parseMoment, plus the last instant still covered by what
+// was written: the end of that day or month for a bare date, the very
+// same moment for anything more precise.
+func parsePeriod(s string, now time.Time) (start, end time.Time, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Time{}, fmt.Errorf("filterexpr: missing a date/time")
+		return time.Time{}, time.Time{}, fmt.Errorf("filterexpr: missing a date/time")
 	}
 
 	if m := relativePattern.FindStringSubmatch(s); m != nil {
 		n, err := strconv.ParseFloat(m[1], 64)
 		if err != nil {
-			return time.Time{}, fmt.Errorf("filterexpr: %q is not a valid number", m[1])
+			return time.Time{}, time.Time{}, fmt.Errorf("filterexpr: %q is not a valid number", m[1])
 		}
 		unit, ok := mtimeUnits[strings.ToLower(m[2])]
 		if !ok {
-			return time.Time{}, fmt.Errorf("filterexpr: unrecognized time unit %q", m[2])
+			return time.Time{}, time.Time{}, fmt.Errorf("filterexpr: unrecognized time unit %q", m[2])
 		}
-		return now.Add(-time.Duration(n * float64(unit))), nil
+		t := now.Add(-time.Duration(n * float64(unit)))
+		return t, t, nil
 	}
 
 	for _, layout := range absoluteLayouts {
 		if layout == time.RFC3339 {
 			if t, err := time.Parse(layout, s); err == nil {
-				return t, nil
+				return t, t, nil
 			}
 			continue
 		}
 		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return t, nil
+			switch layout {
+			case "2006-01-02", "2006-1-2":
+				return t, t.AddDate(0, 0, 1).Add(-1), nil
+			case "2006-01", "2006-1":
+				return t, t.AddDate(0, 1, 0).Add(-1), nil
+			}
+			return t, t, nil
 		}
 	}
 
-	return time.Time{}, fmt.Errorf("filterexpr: %q is neither a relative time (\"7 days\", \"2 hours ago\") nor a recognized date/time (\"2026-09-01\", \"2026-09-01 14:30\")", s)
+	return time.Time{}, time.Time{}, fmt.Errorf("filterexpr: %q is neither a relative time (\"7 days\", \"2 hours ago\") nor a recognized date/time (\"2026-09-01\", \"2026-09-01 14:30\")", s)
 }

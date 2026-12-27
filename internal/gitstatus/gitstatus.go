@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ func (st Status) Dirty() bool {
 
 // Available reports whether git itself can be found on $PATH — the
 // same LookPath check this project's other external-tool integrations
-// already make (see internal/search's own ZgrepAvailable/
+// already make (see internal/search's own
 // LocateAvailable) — so a caller can skip Fetch entirely rather than
 // have it fail on every single call.
 func Available() bool {
@@ -71,6 +72,7 @@ func Available() bool {
 // here as a change to a path that isn't a source file at all.
 func Fetch(ctx context.Context, dir string) (status Status, inRepo bool, err error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain=v2", "--branch", "--ignore-submodules")
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // the "not a git repository" below is translated otherwise
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

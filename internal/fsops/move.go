@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -94,7 +96,7 @@ type MoveOptions struct {
 // rename "into" one instead, merging as it goes, so achieving that here
 // needs
 // the same file-by-file Copy pass the EXDEV case already uses. For
-// ReplaceEntirely, this never triggers: dst is removed outright below,
+// ReplaceEntirely, this never triggers: dst is moved aside below,
 // before os.Rename is even attempted, so it always lands on an absent
 // path rather than a non-empty directory in the first place. Any other
 // os.Rename failure is returned as-is — there's no reason to believe
@@ -105,7 +107,7 @@ type MoveOptions struct {
 // overwrites an existing dst atomically once permitted to proceed), so
 // there is nothing left to ask about by the time either fallback is
 // reached.
-func Move(src, dst string, opts MoveOptions) error {
+func Move(src, dst string, opts MoveOptions) (err error) {
 	if Overlaps(src, dst) {
 		// os.Rename itself already refuses the "into one of its own
 		// subdirectories" shape of this outright (EINVAL — verified
@@ -126,17 +128,24 @@ func Move(src, dst string, opts MoveOptions) error {
 		}
 	} else if opts.Mode == ReplaceEntirely {
 		if fi, statErr := os.Lstat(src); statErr == nil && fi.IsDir() {
-			if err := os.RemoveAll(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := refuseReplacingOwnParent(src, dst); err != nil {
 				return err
 			}
+			finish, asideErr := setAside(dst)
+			if asideErr != nil {
+				return asideErr
+			}
+			defer func() { err = finish(err) }()
 		}
+	} else if err := refuseMergingOverItself(src, dst); err != nil {
+		return err
 	}
 
 	if opts.OnFile != nil {
 		opts.OnFile(src)
 	}
 
-	err := os.Rename(src, dst)
+	err = os.Rename(src, dst)
 	if err == nil {
 		return nil
 	}
@@ -166,6 +175,22 @@ func Move(src, dst string, opts MoveOptions) error {
 	// original fails, that leaves a harmless duplicate behind rather than
 	// losing anything — safer than the alternative of removing src first.
 	return os.RemoveAll(src)
+}
+
+// refuseMergingOverItself errors if moving src into dst, one of src's own
+// parents, would write into src: merging "a/a" into "a" when there is an
+// "a/a/a" puts that one's content into "a/a", which is then deleted as
+// the moved source.
+func refuseMergingOverItself(src, dst string) error {
+	rel, err := filepath.Rel(resolveParent(dst), resolveParent(src))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return nil
+	}
+	first, _, _ := strings.Cut(rel, "/")
+	if _, err := os.Lstat(filepath.Join(src, first)); err != nil {
+		return nil
+	}
+	return fmt.Errorf("fsops: %s contains its own %q, so it can't be merged into %s — refusing to move", src, first, dst)
 }
 
 // MoveFollowingSymlinks is Move's dereferencing sibling: rather than
@@ -215,6 +240,11 @@ func Move(src, dst string, opts MoveOptions) error {
 // smaller problem than a src that's already gone with nothing usable
 // left in its place.
 func MoveFollowingSymlinks(src, dst string, opts MoveOptions) error {
+	if opts.Force && opts.Mode == MergeInto {
+		if err := refuseMergingOverItself(src, dst); err != nil {
+			return err
+		}
+	}
 	copyOpts := CopyOptions{
 		Force:          opts.Force,
 		Mode:           opts.Mode,

@@ -91,9 +91,10 @@ for now, a Firewall screen (`jf`) showing this host's own actual
 firewall rules (UFW, nftables, or iptables — whichever one really
 governs traffic), including which rules shadow each other, plus an
 Add-rule form (`a`, UFW/iptables only) that builds the exact command
-for a new rule, confirms it before running it via sudo, and
-automatically reverts an SSH-relevant rule if it isn't explicitly kept
-within 30 seconds, a Simulate form (`t`, every backend including
+for a new rule, confirms it before running it via sudo, and, when
+breakthrough itself runs over SSH, automatically reverts a deny or
+reject rule that could affect SSH if it isn't explicitly kept within 30
+seconds, a Simulate form (`t`, every backend including
 nftables) that reports which rule, if any, decides a hypothetical
 request, an Action
 Log screen (`jl`) browsing the real activity log with keyword/time
@@ -150,8 +151,8 @@ JSON, and an Email launcher (`ge`) for whichever terminal mail client
 is installed (neomutt, aerc, himalaya, mail, or mailx — configurable
 under Options when more than one is present), plus a status-bar mail
 badge ("Email") showing an unread count from a configured Maildir or mbox
-mailbox, or the current user's own system mailbox (`/var/mail`),
-auto-detected, plus progress bars with a live byte/item count and ETA
+mailbox, an IMAP server, or the current user's own system mailbox
+(`/var/mail`), auto-detected, plus progress bars with a live byte/item count and ETA
 for Paste, Rsync, and Compress/Extract jobs. See
 [docs/whitepaper.md](docs/whitepaper.md) for the project's own
 founding vision and concept, and follow along or join in on
@@ -367,8 +368,12 @@ case "$(uname -m)" in
   armv7l) PKG=armv7 ;;
 esac
 curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_linux_${PKG}.rpm"
-sudo dnf install "./breakthrough_${VERSION}_linux_${PKG}.rpm"   # or: sudo zypper install ./...
+sudo dnf install "./breakthrough_${VERSION}_linux_${PKG}.rpm"
+# openSUSE: sudo zypper install --allow-unsigned-rpm "./breakthrough_${VERSION}_linux_${PKG}.rpm"
 ```
+
+The `.rpm` files on the release page are not signed, only the copies in
+the repository are. [Verify the download](#verifying-a-download) instead.
 
 ### Any Linux, macOS, or BSD (`.tar.gz`)
 
@@ -388,6 +393,7 @@ esac
 curl -LO "https://github.com/jagottsicher/breakthrough/releases/download/v${VERSION}/breakthrough_${VERSION}_${OS}_${ARCH}.tar.gz"
 tar xzf "breakthrough_${VERSION}_${OS}_${ARCH}.tar.gz"
 sudo install -m 0755 breakthrough /usr/local/bin/breakthrough
+sudo mkdir -p /usr/local/share/man/man1
 sudo install -m 0644 breakthrough.1.gz /usr/local/share/man/man1/
 sudo ln -sf breakthrough /usr/local/bin/brk
 ```
@@ -642,16 +648,15 @@ Lightning Network ⚡️ using the sponsor button above.
   [docs/user-guide.md](docs/user-guide.md#terminals) for the details.
 - A primary keyboard layer of plain letters — `c`/`x`/`v` copy/cut/paste,
   `d`/`D` Trash/remove permanently, `r` rename, `i`/`I` Properties/
-  Details, `s`/`S` split/swap panes, and more — active only while the
+  Details, `s` split view, `S` Sed Replace, and more — active only while the
   file listing itself has keyboard focus, never while typing in the
   filter box, the path editor, or the command line. No modifier key
   means no terminal/layout/multiplexer to trip over — the same approach
   ranger, nnn, lf and vifm all settled on. Related, rarer actions sit
   behind a chord (a letter, then one more within about four seconds by
   default — "Chord timeout (ms)" under Options, Behavior's own
-  Miscellaneous subsection — with a countdown in the status bar and a
-  clickable legend in the
-  button bar): `g` to jump somewhere (`gg` top,
+  Miscellaneous subsection — with a countdown and a clickable legend in
+  the button bar): `g` to jump somewhere (`gg` top,
   `gh` home, `gr` `/`, `gb` Trashbin), `p` for permissions (`pm` chmod,
   `po` chown), `z` for display toggles (`zs` size format, `zt` time
   format, `zi` Nerd Font icons, `zl` label — set/clear one of 9 colors
@@ -739,7 +744,8 @@ Lightning Network ⚡️ using the sponsor button above.
   so a stray click can never leave one stranded, half-answered forever.
   Overwriting a directory replaces it entirely (nothing left over from
   whatever was there before — the right choice when "overwrite" needs
-  to mean "make this identical to the source", not "patch it"); Merge
+  to mean "make this identical to the source", not "patch it"), and the
+  old one is only deleted once its replacement is complete; Merge
   is the explicit alternative, keeping whatever the source doesn't
   also have. "Auto-merge directories" under Options (off by default,
   set separately for Copy and Move) skips this dialog entirely for a
@@ -784,10 +790,9 @@ Lightning Network ⚡️ using the sponsor button above.
   or Copy-colored rather than fading to a plain, indistinct gray —
   across every open tab showing that row, not just the one Copy/Cut
   was pressed in; and the status bar names it —
-  "Copy: 3 files, 1 dir" or "Cut: ..." — right after the button-bar
-  chord countdown's own spot, for as long as there's something to
-  Paste. Once a Paste actually starts, that same spot switches to its
-  own live progress instead — a spinner, "Copying"/"Moving" and how
+  "Copy: 3 files, 1 dir" or "Cut: ..." — at its left end, for as long as
+  there's something to Paste. Once a Paste actually starts, that same
+  spot switches to its own live progress instead — a spinner, "Copying"/"Moving" and how
   many of the selection's own top-level items are done, and a two-row
   progress bar packed into one line of half-block characters (the top
   half is that same item-count fraction, the bottom half is the file
@@ -875,7 +880,7 @@ Lightning Network ⚡️ using the sponsor button above.
   time" instead — both, like the Modified column always has, respecting
   the Options overlay's timestamp-vs-formatted toggle and the column's
   own sort.
-- Multiply (`mm`, or the context menu): creates one or more copies of
+- Multiply (`mmm`, or the context menu): creates one or more copies of
   the selection right beside it — a directory works just as well as a
   file, since it's an ordinary Copy underneath, never a Move. A guided
   dialog, not a pile of every option shown at once: a Strategy dropdown
@@ -899,8 +904,7 @@ Lightning Network ⚡️ using the sponsor button above.
   current value; Cancel and Duplicate sit bottom-left/bottom-right, the
   same as every other dialog's own confirm/cancel pair in this app.
   Whatever's chosen becomes the new default shown next time (Options →
-  Duplicate) — the one setting group in this whole app that
-  adapts itself this way — but only once "Duplicate" is actually
+  Duplicate) — but only once "Duplicate" is actually
   pressed; Cancel never touches the sticky default.
 - Execute (`E`, or the context menu, files only): runs the current
   entry directly, full screen — the same path typing its path into the
@@ -1012,10 +1016,10 @@ Lightning Network ⚡️ using the sponsor button above.
   -e ssh` has no server-to-server mode of its own, every byte still
   relays through this machine over two separate ssh connections, never
   directly between the two remote ends. A live preview line shows the
-  exact command that would run, `--delete` called out in its own
-  warning color the moment it's turned on, right up until either button
-  runs it for real: "Run" hands it to a real `rsync` process with the
-  real terminal attached, the same way the embedded bash line already
+  exact command that would run. `--delete` is called out in its own
+  warning color, always starts switched off, and asks for confirmation
+  before either button runs it for real: "Run" hands it to a real
+  `rsync` process with the real terminal attached, the same way the embedded bash line already
   runs anything that benefits from one, so `--info=progress2`'s own
   live progress line renders correctly; "Run in background" instead
   keeps breakthrough itself fully usable — Copy/Cut/Paste included, at
@@ -1073,7 +1077,8 @@ Lightning Network ⚡️ using the sponsor button above.
   other pane's own directory instead; pick a Format, type an Output
   name, a live Preview line shows exactly what will be created. Extract
   unpacks the archive under the cursor in one step, without first
-  entering it — into its own directory, or, once a split is active,
+  entering it, asking before it overwrites anything — into its own
+  directory, or, once a split is active,
   the other pane's own current directory, the same default
   Rsync/Compare already use. Either direction's own "other pane" may be
   a remote SFTP connection too: the real archive tool still only ever
@@ -1155,8 +1160,8 @@ Lightning Network ⚡️ using the sponsor button above.
   platform exposes them (Linux's own `/proc/uptime` and
   `/proc/loadavg` — quietly omitted elsewhere rather than shown wrong;
   load's own three numbers are colored against this machine's core
-  count, not as raw, meaningless-alone figures), and a clock. Every one
-  of those eight segments can be switched off on its own from Options
+  count, not as raw, meaningless-alone figures), and a clock. Every
+  segment but the clock can be switched off on its own from Options
   → Status bar. See
   [docs/user-guide.md](docs/user-guide.md#status-bar) for the full
   breakdown. The real filesystem root shows a selectable "/" row in
@@ -1182,7 +1187,7 @@ Lightning Network ⚡️ using the sponsor button above.
   toward black — that reads as "still searching for a signal", not a
   settled, already-alive connection) — opening a dropdown (also
   reachable via the plain `@` key, or the `g` chord's own `gc`), styled and shaped like the
-  tab switcher: + New connection plus recent history, each row its own
+  tab switcher: recent history, cloud mounts and + New, each row its own
   independently clickable cells rather than markup-colored text — bright
   green for the one active in this panel, a matte dimmer green for one
   that has connected successfully before but isn't active now, red for
@@ -1200,7 +1205,7 @@ Lightning Network ⚡️ using the sponsor button above.
   the one keyboard stop for the whole label group (clicking anywhere
   across `@`/`Host/IP` still connects too). The Connect dialog itself
   has three buttons — `Cancel`/`OK`/`Connect` — with `OK` as the
-  default (Enter in any field runs it): it only ever saves the typed
+  default (Enter in Tags, the last field, runs it): it only ever saves the typed
   fields into history, never dials, so several connections can be
   prepared ahead of the servers behind them actually existing. Opening
   via "+ New" or `✎` shows `OK`; clicking a history row's own label
@@ -1270,14 +1275,23 @@ Lightning Network ⚡️ using the sponsor button above.
   whole. See
   [docs/user-guide.md](docs/user-guide.md#remote-connections-sftp) for
   the full picture.
+- Cloud mounts: "+ New" in the same dropdown also mounts cloud storage as
+  an ordinary local directory, through the real
+  [`rclone`](https://rclone.org/) — S3 and compatible services, WebDAV
+  (Nextcloud, MagentaCloud), FTP and Azure Blob Storage can be set up
+  right there, anything else rclone supports once it is configured in
+  rclone itself. A mount stays active after breakthrough exits, until
+  you unmount it. See
+  [docs/user-guide.md](docs/user-guide.md#cloud-mounts) for the details.
 - Color schemes: JSON files under `colorschemes/` in either config tier
   (see below), switchable live from the Options screen (the `o` chord's
   own `oo`) — no restart needed, and the pick is remembered for next
   time.
 - Search (`f`): by file name (glob, a
   plain keyword, or regex — via `find`, or `locate` where its own index
-  is available) or by file content (`grep`, and — where installed —
-  `zgrep`/`zipgrep` for gzip/zip contents), scoped to any directory,
+  is available) or by file content (`grep`,
+  including inside gzip, bzip2 and xz files and zip and tar archives if
+  you ask for it), scoped to any directory,
   with real-time streamed results you can jump straight to. Runs the
   real system tools rather than a reimplemented search, so it inherits
   whatever's already indexed by `locate`'s own `updatedb`. The results

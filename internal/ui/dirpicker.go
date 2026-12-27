@@ -97,7 +97,7 @@ func (r *Root) loadDirPicker(path string) {
 		abs = path
 	}
 	r.dirPickerPath = abs
-	r.dirPickerHeader.SetText(abs)
+	r.dirPickerHeader.SetText(tview.Escape(abs))
 	r.dirPickerList.Clear()
 
 	if parent := filepath.Dir(abs); parent != abs {
@@ -119,7 +119,7 @@ func (r *Root) loadDirPicker(path string) {
 	sort.Strings(names)
 	for _, name := range names {
 		full := filepath.Join(abs, name)
-		r.dirPickerList.AddItem(name+"/", "", 0, func() {
+		r.dirPickerList.AddItem(tview.Escape(name)+"/", "", 0, func() {
 			r.loadDirPicker(full)
 		})
 	}

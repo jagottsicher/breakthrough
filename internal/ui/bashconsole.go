@@ -290,7 +290,7 @@ func (r *Root) openCompletionPicker(matches []string, start, end int) {
 	r.picker.Clear()
 	for _, m := range matches {
 		match := m // captured per-iteration, not the shared loop variable
-		r.picker.AddItem(completionBasename(match), "", 0, func() {
+		r.picker.AddItem(tview.Escape(completionBasename(match)), "", 0, func() {
 			r.hideOverlay()
 			r.bashLine.Replace(start, end, match)
 		})

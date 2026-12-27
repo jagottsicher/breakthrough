@@ -59,7 +59,7 @@ func LooksLikeBareCompressedPath(path string) bool {
 func DecompressForLook(path string, limit int64) (tmpPath string, cleanup func(), err error) {
 	noop := func() {}
 
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return "", noop, err
 	}

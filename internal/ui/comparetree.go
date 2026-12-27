@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -250,12 +251,13 @@ func (r *Root) runCompareTreeWalk() {
 	r.renderCompareTree()
 
 	dirA, dirB, mode := r.compare.TreeA, r.compare.TreeB, r.compare.TreeMode
+	hashAll := hashFile // read here, not on the walk goroutine, which a test may outlive
 	hash := func(ctx context.Context, path string) (string, error) {
-		h, err := hashFile(ctx, path, nil)
+		h, err := hashAll(ctx, path, nil)
 		return h.SHA256, err
 	}
-	var progress int64 // atomic-free: only ever touched from the walk goroutine and read via QueueUpdateDraw below, same single-writer contract hashBytesRead documents
-	onProgress := func(count int) { progress = int64(count) }
+	var progress atomic.Int64 // written by the walk goroutine, read by the UI goroutine while it runs
+	onProgress := func(count int) { progress.Store(int64(count)) }
 
 	onPanic := func() {
 		r.cancelCompareTreeWalk()
@@ -285,7 +287,7 @@ func (r *Root) runCompareTreeWalk() {
 // animateCompareTree advances compare.TreeAnim and re-renders the status
 // line with progress's own live count until ctx is done — mirrors
 // animateHashProgress/animateCompareHash for the same reason.
-func (r *Root) animateCompareTree(ctx context.Context, progress *int64) {
+func (r *Root) animateCompareTree(ctx context.Context, progress *atomic.Int64) {
 	ticker := time.NewTicker(hashAnimationInterval)
 	defer ticker.Stop()
 	for {
@@ -299,7 +301,7 @@ func (r *Root) animateCompareTree(ctx context.Context, progress *int64) {
 					return
 				}
 				r.compare.TreeAnim++
-				r.compare.TreeStatus.SetText(compareTreeProgressText(r.compare.TreeAnim, *progress))
+				r.compare.TreeStatus.SetText(compareTreeProgressText(r.compare.TreeAnim, progress.Load()))
 			})
 		case <-ctx.Done():
 			return
@@ -379,7 +381,7 @@ func (r *Root) renderCompareTree() {
 		row++
 		mark, color := compareTreeRowMark(r.theme, e)
 		r.compare.TreeTable.SetCell(row, 0, tview.NewTableCell(mark).SetTextColor(color).SetReference(e))
-		r.compare.TreeTable.SetCell(row, 1, tview.NewTableCell(e.RelPath).SetTextColor(color))
+		r.compare.TreeTable.SetCell(row, 1, tview.NewTableCell(tview.Escape(e.RelPath)).SetTextColor(color))
 		r.compare.TreeTable.SetCell(row, 2, tview.NewTableCell(compareTreeSideCell(e, true, r.settings.MtimeUnix)).SetTextColor(color))
 		r.compare.TreeTable.SetCell(row, 3, tview.NewTableCell(compareTreeSideCell(e, false, r.settings.MtimeUnix)).SetTextColor(color))
 	}

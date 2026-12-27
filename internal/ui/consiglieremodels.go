@@ -99,13 +99,23 @@ func listOllamaModelsWithNativeFallback(ctx context.Context, key, baseURL string
 // there's no point making a request certain to fail with a 401, and
 // doing so would also be indistinguishable from the real DNS gateway
 // of "there's no key" the user actually needs to fix.
+//
+// Also the one place every Provider/base URL change in Options already
+// passes through, which is why the conversation is checked here too.
 func (r *Root) refreshConsigliereModelCache() {
+	r.syncConsigliereDestination()
+
 	provider := r.settings.ConsigliereProvider
+	baseURL := r.consigliereBaseURLOverride(provider)
 	if r.consigliere.ModelFetchInFlight[provider] {
 		return
 	}
 	if _, cached := r.consigliere.ModelCache[provider]; cached {
-		return
+		if r.consigliere.ModelCacheBaseURL[provider] == baseURL {
+			return
+		}
+		// The base URL has changed since: this is another server's list.
+		delete(r.consigliere.ModelCache, provider)
 	}
 
 	// Ollama's own local server never checks a key at all (see
@@ -147,12 +157,28 @@ func (r *Root) refreshConsigliereModelCache() {
 		cancel()
 		r.consigliere.ModelFetchInFlight[provider] = false
 	}, func() {
-		models, err := listConsigliereModelsFunc(ctx, provider, key, r.consigliereBaseURLOverride(provider))
+		models, err := listConsigliereModelsFunc(ctx, provider, key, baseURL)
 		cancel()
 		r.app.QueueUpdateDraw(func() {
-			r.finishConsigliereModelFetch(provider, models, err)
+			r.applyConsigliereModelFetch(provider, baseURL, models, err)
 		})
 	})
+}
+
+// applyConsigliereModelFetch applies a finished fetch, unless the base
+// URL was changed while it ran: then the answer comes from the wrong
+// server and the right one still has to be asked.
+func (r *Root) applyConsigliereModelFetch(provider, baseURL string, models []consigliere.ModelInfo, err error) {
+	if baseURL != r.consigliereBaseURLOverride(provider) {
+		r.consigliere.ModelFetchInFlight[provider] = false
+		r.refreshConsigliereModelCacheIfSelected()
+		return
+	}
+	if r.consigliere.ModelCacheBaseURL == nil {
+		r.consigliere.ModelCacheBaseURL = map[string]string{}
+	}
+	r.consigliere.ModelCacheBaseURL[provider] = baseURL
+	r.finishConsigliereModelFetch(provider, models, err)
 }
 
 // finishConsigliereModelFetch applies listConsigliereModelsFunc's own

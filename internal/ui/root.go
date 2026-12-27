@@ -400,20 +400,13 @@ type Root struct {
 	// below mirror the form's own current values, the same "value
 	// mirror" shape duplicate.Strategy and friends already establish.
 	//
-	// firewall.Rollback* is the self-lockout rollback prompt armed by
-	// applyFirewallAddRule whenever the rule it just applied is SSH-
-	// relevant (see firewall.NewRuleSpec.IsSSHRelevant) and this
-	// breakthrough process is itself running over an active SSH session
-	// (see firewall.RunningOverSSH) — feature_ideas.txt's own
-	// "Selbstaussperr-Schutz". firewall.RollbackTimer fires
-	// rollbackFirewallRule automatically once firewall.RollbackDeadline
-	// passes unless "Keep this rule" (keepFirewallRule) stops it first;
-	// nil whenever no rollback is currently armed. The timer itself runs
-	// regardless of whether firewall.RollbackLayout is actually on screen
-	// — closing that overlay early (Escape) only hides the countdown,
-	// it never cancels the rollback itself, so a rule that turns out to
-	// have cut off the very session that applied it is reverted either
-	// way.
+	// firewall.Rollback* is the self-lockout prompt shown whenever a rule
+	// just applied could cut off the SSH session breakthrough runs in (see
+	// firewallNeedsGuard) — feature_ideas.txt's own "Selbstaussperr-Schutz".
+	// Only the display lives here: the revert itself is a detached root
+	// process (see firewall.Guard) and happens unless "Keep this rule"
+	// (keepFirewallRule) calls it off in time — also with the overlay
+	// closed early (Escape), the session cut off, or breakthrough gone.
 	//
 	// firewall.Simulate* make up the Firewall screen's own "Simulate" form
 	// ("t", see firewallsimulate.go and feature_ideas.txt's own
@@ -1754,6 +1747,15 @@ type Root struct {
 	// them.
 	search searchState
 
+	// searchPanel is the panel the current (or last) search was started
+	// from. Results and status go there, not to whichever tab happens to
+	// be active when they arrive.
+	searchPanel *Panel
+
+	// quitWait is set while quitting waits for cancelled jobs to stop
+	// writing — see quitAfterJobs.
+	quitWait *quitWait
+
 	// The Chmod dialog (see chmoddialog.go/newChmodDialog) — the same
 	// "plain text plus a shared inline editor" paradigm Properties/Search
 	// already use, scaled down to this dialog's own much smaller field
@@ -2072,6 +2074,7 @@ type Root struct {
 	pastePauseDialog         *tview.List
 	pastePauseDialogTitleBar *tview.TextView
 	pastePauseDialogLayout   *tview.Flex
+	pastePauseJob            *pasteJob // the job the dialog was opened for
 
 	// bgJobCancelDialog is the "mR"/"mC" chords' own answer (see
 	// bgjobcancel.go's own package doc comment) — one shared dialog for
@@ -2409,31 +2412,10 @@ func NewRoot(app *tview.Application, path string) (*Root, error) {
 	r.properties.Pages = r.newPropertiesView()
 	r.errorView = r.newErrorView()
 
-	// Panel reports its own failures (unreadable directory, bad path
-	// typed into the header) through Root's error overlay.
-	panel.onError = r.showError
-
 	// The bottom bars (see newBottomBar): bashLine/buttonBar/statusBar
-	// must exist before onLoad can be wired below, and before
+	// must exist before onLoad can be wired (see wirePanel), and before
 	// mainLayout is built.
 	r.newBottomBar()
-
-	// Panel's disk-usage display depends on whichever directory it's
-	// currently showing — refreshed on every navigation from here on
-	// (onLoad isn't called for the very first load, which already
-	// happened inside NewPanel above, before there was anything to wire
-	// it to — refreshStatusBar is called once explicitly, right after
-	// AddPage below, to cover that one case). refreshButtonBar rides
-	// along on the same wiring: buildButtonBar's own Trashbin/Restore
-	// swap and Trash's disappearance both depend on the panel's current
-	// directory too (see inTrash), so every navigation that can move in
-	// or out of the trash — including toggleHidden's own reload, which
-	// this also keeps in sync for the Hide/Unhide label — needs to
-	// re-render it exactly when it re-renders statusBar.
-	panel.onLoad = func(string) {
-		r.refreshStatusBar()
-		r.refreshButtonBar()
-	}
 
 	r.quitConfirm = tview.NewList().ShowSecondaryText(false)
 	r.quitConfirm.SetHighlightFullLine(true)
@@ -3097,6 +3079,33 @@ func (r *Root) wirePanel(panel *Panel) {
 	// one tab (see Panel's own labels field doc comment).
 	panel.setLabels(r.labels)
 
+	// Panel reports its own failures (unreadable directory, bad path
+	// typed into the header) through Root's error overlay. The background
+	// variant: a slow remote load can fail while a dialog is open.
+	panel.onError = r.showBackgroundError
+
+	// Panel's disk-usage display depends on whichever directory it's
+	// currently showing — refreshed on every navigation from here on
+	// (onLoad isn't called for the very first load, which already
+	// happened inside NewPanel above, before there was anything to wire
+	// it to — refreshStatusBar is called once explicitly, right after
+	// AddPage below, to cover that one case). refreshButtonBar rides
+	// along on the same wiring: buildButtonBar's own Trashbin/Restore
+	// swap and Trash's disappearance both depend on the panel's current
+	// directory too (see inTrash), so every navigation that can move in
+	// or out of the trash — including toggleHidden's own reload, which
+	// this also keeps in sync for the Hide/Unhide label — needs to
+	// re-render it exactly when it re-renders statusBar.
+	//
+	// Only for the active panel: a hidden tab reloading changes neither bar.
+	panel.onLoad = func(string) {
+		if panel != r.panel {
+			return
+		}
+		r.refreshStatusBar()
+		r.refreshButtonBar()
+	}
+
 	// loadAsync's own real remote.ListDir call (see Panel.onFetchEntries'
 	// own doc comment for why Panel never spawns this goroutine itself)
 	// — wrapped in safeGo like every other background goroutine in this
@@ -3157,7 +3166,12 @@ func (r *Root) wirePanel(panel *Panel) {
 	// (see Panel.onExitSearchResults' own doc comment) — cancelSearch is
 	// exactly what Escape/closing the dialog already does for the same
 	// reason (see closeSearch), just reached from a result click now.
-	panel.onExitSearchResults = r.cancelSearch
+	// Only this panel's own search, though: another tab's keeps running.
+	panel.onExitSearchResults = func() {
+		if r.searchPanel == nil || r.searchPanel == panel {
+			r.cancelSearch()
+		}
+	}
 
 	// The click-pause-click gesture on an already-selected row's own
 	// name renames it (see Panel.onRenameGesture/handleNameClick's own
@@ -3898,12 +3912,17 @@ func (r *Root) RequestQuit() {
 	// hideOverlay hands focus to the panel's table rather than back to it.
 	r.panel.cancelEdit()
 
-	// A running Paste takes priority over the ordinary quit prompt, per
+	// Already on the way out: the dialog on screen offers "Quit now".
+	if r.quitWaitPending() {
+		return
+	}
+
+	// Running jobs take priority over the ordinary quit prompt, per
 	// the user's own explicit report: quitting must never simply tear
 	// the app down out from under a copy already mid-write to disk (see
-	// confirmQuitWhilePasting's own doc comment for the full reasoning).
-	if r.pasteJob != nil {
-		r.confirmQuitWhilePasting()
+	// confirmQuitWhileJobsRun's own doc comment for the full reasoning).
+	if jobs := r.runningJobNames(); len(jobs) > 0 {
+		r.confirmQuitWhileJobsRun(jobs)
 		return
 	}
 
@@ -3936,31 +3955,169 @@ func (r *Root) RequestQuit() {
 	r.showOverlay(quitConfirmPage, r.quitConfirm)
 }
 
-// confirmQuitWhilePasting is RequestQuit's own branch for while a Paste
-// is still running — per the user's own explicit report, it must not be
-// possible to simply quit out from under a copy in progress at all;
+// confirmQuitWhileJobsRun is RequestQuit's own branch for while a Paste,
+// Rsync, Compress/Extract or Git Breach action is still running — per the
+// user's own explicit report, it must not be possible to simply quit out from under a copy in progress at all;
 // there has to at least be a way to end the copy first and then
 // breakthrough. Asks a different question than the ordinary quit prompt
 // (quitConfirm itself, hardcoded to "Quit breakthrough"/"Cancel"), so
 // this reuses the generic confirmDialog (openConfirm) instead, the same
 // one Remove/Empty Trash/the Options resets already share — Cancel
 // leaves the copy running exactly as before (nothing quits), the one
-// confirming answer cancels the job outright (see cancelPasteJob's own
-// doc comment: whatever file is already mid-write finishes on disk
-// first, nothing is left half-written) and only then actually quits.
-func (r *Root) confirmQuitWhilePasting() {
-	verb := "copy"
-	if r.pasteJob.cut {
-		verb = "move"
+// confirming answer cancels the jobs outright and quits once whatever
+// file is already mid-write has finished on disk (see quitAfterJobs).
+func (r *Root) confirmQuitWhileJobsRun(jobs []string) {
+	message := fmt.Sprintf("%s is still running. Cancel it and quit breakthrough?", jobs[0])
+	if len(jobs) > 1 {
+		message = fmt.Sprintf("Still running: %s. Cancel them and quit breakthrough?", strings.Join(jobs, ", "))
 	}
-	r.openConfirm(
-		fmt.Sprintf("A %s is still running. Cancel it and quit breakthrough?", verb),
-		"Yes, cancel and quit",
-		func() {
-			r.cancelPasteJob()
-			r.confirmQuit()
-		},
-	)
+	r.openConfirm(message, "Yes, cancel and quit", r.quitAfterJobs)
+}
+
+// runningJobNames names every background job that writes files, for the
+// quit question; empty if quitting interrupts nothing.
+func (r *Root) runningJobNames() []string {
+	var jobs []string
+	if r.pasteJob != nil {
+		if r.pasteJob.cut {
+			jobs = append(jobs, "A move")
+		} else {
+			jobs = append(jobs, "A copy")
+		}
+	}
+	if r.rsync.Job != nil {
+		jobs = append(jobs, "An rsync run")
+	}
+	if r.compress.Job != nil {
+		jobs = append(jobs, "A compress/extract run")
+	}
+	if r.gitBreach.Action != "" {
+		jobs = append(jobs, "A git "+strings.TrimPrefix(r.gitBreach.Action, "git-"))
+	}
+	return jobs
+}
+
+// quitWaitLimit is how long quitting waits for the file being written
+// right now, at most: a stalled network mount must not keep the user in
+// here forever. quitWaitInterval is how often that is checked.
+const (
+	quitWaitLimit    = 10 * time.Second
+	quitWaitInterval = 200 * time.Millisecond
+)
+
+// quitWait is one quit waiting for cancelled jobs to stop writing.
+type quitWait struct {
+	paste    *pasteJob // r.pasteJob is already nil by then, see cancelPasteJob
+	deadline time.Time
+	stop     context.CancelFunc // ends watchQuitWait
+}
+
+// quitAfterJobs cancels every running job and quits as soon as none of
+// them is writing any more, or after quitWaitLimit. Cancelling alone is
+// not enough: a copy finishes its current file, and quitting right away
+// would leave exactly that file cut off.
+//
+// The wait shows in the same confirm dialog, with "Quit now" as a way to
+// not wait and Cancel as a way to stay (the jobs are cancelled either
+// way). Nothing blocks the UI goroutine: tickQuitWait only looks.
+func (r *Root) quitAfterJobs() {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &quitWait{paste: r.pasteJob, deadline: time.Now().Add(quitWaitLimit), stop: cancel}
+	r.cancelPasteJob()
+	r.cancelRsyncJob()
+	r.cancelCompressJob()
+	if r.gitBreach.ActionCancel != nil {
+		r.gitBreach.ActionCancel()
+	}
+
+	if !r.stillWriting(w) {
+		cancel()
+		r.confirmQuit()
+		return
+	}
+
+	r.quitWait = w
+	r.openConfirm(quitWaitMessage(quitWaitLimit), "Quit now (may leave an incomplete file)", func() {
+		cancel()
+		r.confirmQuit()
+	})
+	r.safeGo("quit wait", func() { r.quitWait = nil }, func() { r.watchQuitWait(ctx, w) })
+}
+
+func quitWaitMessage(left time.Duration) string {
+	return fmt.Sprintf("Finishing the current file, then quitting (at most %2d s)…", int(left.Round(time.Second).Seconds()))
+}
+
+// stillWriting reports whether a job cancelled for w is still busy. A
+// paste holds ioMu for exactly as long as it does real I/O; Rsync,
+// Compress and Git Breach clear their own state once their process is gone.
+func (r *Root) stillWriting(w *quitWait) bool {
+	if w.paste != nil {
+		if !w.paste.ioMu.TryLock() {
+			return true
+		}
+		w.paste.ioMu.Unlock()
+	}
+	return r.rsync.Job != nil || r.compress.Job != nil || r.gitBreach.Action != ""
+}
+
+// watchQuitWait runs tickQuitWait on the UI goroutine until w is over.
+func (r *Root) watchQuitWait(ctx context.Context, w *quitWait) {
+	ticker := time.NewTicker(quitWaitInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			r.app.QueueUpdateDraw(func() {
+				if ctx.Err() == nil {
+					r.tickQuitWait(w, time.Now())
+				}
+			})
+		}
+	}
+}
+
+// tickQuitWait quits once nothing is being written any more or w's time
+// is up, and otherwise updates the remaining time. A closed dialog means
+// the user decided to stay after all.
+func (r *Root) tickQuitWait(w *quitWait, now time.Time) {
+	switch {
+	case !r.quitWaitPending():
+		w.stop()
+		r.quitWait = nil
+	case !r.stillWriting(w) || !now.Before(w.deadline):
+		w.stop()
+		r.confirmQuit()
+	default:
+		r.confirmDialogTitleBar.SetText(" " + quitWaitMessage(w.deadline.Sub(now)) + " ")
+	}
+}
+
+// quitWaitPending reports whether a quit is waiting and its dialog is
+// still open, possibly below an error shown in the meantime.
+func (r *Root) quitWaitPending() bool {
+	return r.quitWait != nil && r.confirmPending()
+}
+
+// startSearchHere makes the active panel the one search results go to
+// (see searchPanel). There is only ever one search: one still running for
+// another tab is about to be cancelled, so that tab must say so instead of
+// showing a progress line that never moves again.
+func (r *Root) startSearchHere() {
+	if prev := r.searchPanel; prev != nil && prev != r.panel && prev.searchMode && r.search.Cancel != nil {
+		prev.setSearchStatus("Stopped by a search in another tab " + searchEscHint)
+	}
+	r.searchPanel = r.panel
+}
+
+// searchTarget is the panel search results and status belong to.
+func (r *Root) searchTarget() *Panel {
+	if r.searchPanel != nil {
+		return r.searchPanel
+	}
+	return r.panel
 }
 
 // RequestCancel is the Ctrl+Q sibling for Ctrl+C (see cmd/breakthrough):
@@ -5009,11 +5166,20 @@ func clipboardCounts(client remotefs.Client, paths []string) (dirs, files int) {
 // same way for a search result as for a real row) would silently land
 // in an unrelated directory the user never asked about.
 func (r *Root) pasteClipboard() {
-	dir := r.panel.path
-	if r.panel.searchMode {
-		dir = filepath.Dir(r.target)
-	}
+	dir := r.pasteDestDir()
 	r.pasteInto(dir, r.configuredFollowSymlinksDefault())
+}
+
+// pasteDestDir is the directory a Paste lands in: the panel's own, or in
+// search results the one holding the row under the cursor — not r.target,
+// which a bare keypress leaves at whatever was right-clicked last.
+func (r *Root) pasteDestDir() string {
+	if r.panel.searchMode {
+		if _, path, ok := r.panel.CurrentRowPath(); ok {
+			return filepath.Dir(path)
+		}
+	}
+	return r.panel.path
 }
 
 // configuredFollowSymlinksDefault resolves the global "Follow symlinks"
@@ -5071,10 +5237,7 @@ func (r *Root) pasteClipboardFollowingSymlinks() {
 	if len(r.clipboard) == 0 {
 		return
 	}
-	dir := r.panel.path
-	if r.panel.searchMode {
-		dir = filepath.Dir(r.target)
-	}
+	dir := r.pasteDestDir()
 	effective := !r.configuredFollowSymlinksDefault()
 	if !effective {
 		r.pasteInto(dir, false)
@@ -5185,10 +5348,10 @@ func (r *Root) pasteInto(dir string, followSymlinks bool) {
 // Falls back to that same text syntax (openChownTextFallback, this
 // action's entire behavior before the picker existed) if the picker's
 // data source (fsops.ListUsers/ListGroups) isn't available — e.g. on
-// macOS. target is captured up front rather than read from r.target
-// inside the callbacks — nothing else changes it while any of this is
-// open in this single-threaded UI, but reading it early avoids relying
-// on that staying true.
+// macOS. Applies to the whole selection, or the row under the cursor, the
+// same as chmod — not to r.target, which the keyboard shortcut leaves at
+// whatever was right-clicked last. Captured up front: the panel may reload
+// while the pickers are open.
 //
 // The context menu is closed explicitly first: openOwnerGroupPicker
 // always layers on top of whatever's currently open (see
@@ -5206,9 +5369,12 @@ func (r *Root) openChown() {
 		return
 	}
 	r.hideOverlay()
-	target := r.target
+	targets := r.selectedOrCurrentPaths()
+	if len(targets) == 0 {
+		return
+	}
 
-	info, err := fsops.Stat(target)
+	info, err := fsops.Stat(targets[0])
 	if err != nil {
 		r.showError(err)
 		return
@@ -5216,40 +5382,46 @@ func (r *Root) openChown() {
 
 	r.openOwnerGroupPicker(pickUser, info.UID, r.centeredOnScreen, func(_ string, uid int) {
 		r.openOwnerGroupPicker(pickGroup, info.GID, r.centeredOnScreen, func(_ string, gid int) {
-			r.applyChown(target, uid, gid)
+			r.applyChown(targets, uid, gid)
 		}, func() {
-			r.applyChown(target, uid, -1) // group step cancelled: owner-only change
+			r.applyChown(targets, uid, -1) // group step cancelled: owner-only change
 		}, func() {
-			r.openChownTextFallback(target)
+			r.openChownTextFallback(targets)
 		})
 	}, nil, func() {
-		r.openChownTextFallback(target)
+		r.openChownTextFallback(targets)
 	})
 }
 
-// applyChown runs fsops.Chown and reloads the panel, reporting either's
-// failure — the common tail of every path through openChown.
-func (r *Root) applyChown(target string, uid, gid int) {
-	if err := fsops.Chown(target, uid, gid); err != nil {
-		r.activity.Logger.Error(activitylog.CategoryPermissions, fmt.Sprintf("chown %q to %d:%d: %v", target, uid, gid, err))
-		r.showError(err)
-		return
+// applyChown runs fsops.Chown on every target and reloads the panel,
+// reporting the first failure — the common tail of every path through
+// openChown.
+func (r *Root) applyChown(targets []string, uid, gid int) {
+	var firstErr error
+	for _, target := range targets {
+		if err := fsops.Chown(target, uid, gid); err != nil {
+			r.activity.Logger.Error(activitylog.CategoryPermissions, fmt.Sprintf("chown %q to %d:%d: %v", target, uid, gid, err))
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		r.activity.Logger.Action(activitylog.CategoryPermissions, fmt.Sprintf("changed owner/group of %q to %d:%d", target, uid, gid))
+		r.refreshDetailsIfShowing(target, target)
 	}
-	r.activity.Logger.Action(activitylog.CategoryPermissions, fmt.Sprintf("changed owner/group of %q to %d:%d", target, uid, gid))
-	r.refreshDetailsIfShowing(target, target)
-	r.showError(r.panel.load(r.panel.path))
+	r.reloadPanel(firstErr)
 }
 
 // openChownTextFallback prompts for chown(1)'s own "owner[:group]"
 // syntax — openChown's fallback when the picker's data source isn't
 // available.
-func (r *Root) openChownTextFallback(target string) {
+func (r *Root) openChownTextFallback(targets []string) {
 	r.openPrompt("chown (owner[:group]):", "", func(text string) {
 		uid, gid, err := fsops.ParseOwnerGroup(text)
 		if err != nil {
 			r.showError(err)
 			return
 		}
-		r.applyChown(target, uid, gid)
+		r.applyChown(targets, uid, gid)
 	})
 }

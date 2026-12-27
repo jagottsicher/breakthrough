@@ -205,10 +205,23 @@ func preferredHostKeyAlgorithms(knownHosts, hostWithPort string) []string {
 		t := want.Key.Type()
 		if !seen[t] {
 			seen[t] = true
-			algos = append(algos, t)
+			algos = append(algos, signatureAlgorithms(t)...)
 		}
 	}
 	return algos
+}
+
+// signatureAlgorithms translates a host key's own type, which is all
+// known_hosts records, into the signature algorithms to negotiate for
+// it. Only RSA differs: as an *algorithm*, "ssh-rsa" means the SHA-1
+// signature every current sshd refuses, so asking for just that made any
+// host recorded by its RSA key unreachable. It stays in the list, last,
+// for a server too old to know the SHA-2 ones.
+func signatureAlgorithms(keyType string) []string {
+	if keyType == ssh.KeyAlgoRSA {
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	}
+	return []string{keyType}
 }
 
 // probeAddr adapts a plain "host:port" string into the net.Addr

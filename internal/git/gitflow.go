@@ -42,10 +42,10 @@ func GitFlowAvailable(ctx context.Context, root string) (develop, featurePrefix 
 }
 
 func configValue(ctx context.Context, root, key string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "config", "--get", key)
+	cmd := gitCmd(ctx, root, "config", "--get", key)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -69,11 +69,11 @@ func GitFlowFeatureStart(ctx context.Context, root, name string) error {
 // InProgressOperation picks up the real state (MERGE_HEAD) on the
 // very next reload regardless of what this function returns.
 func GitFlowFeatureFinish(ctx context.Context, root, name string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "flow", "feature", "finish", name)
+	cmd := gitCmd(ctx, root, "flow", "feature", "finish", name)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := runCmd(cmd)
 	if err == nil {
 		return nil
 	}
@@ -98,10 +98,10 @@ func GitFlowFeatureFinish(ctx context.Context, root, name string) error {
 }
 
 func runGitFlow(ctx context.Context, root string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "flow"}, args...)...)
+	cmd := gitCmd(ctx, root, append([]string{"flow"}, args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -145,7 +145,7 @@ func PendingGitFlowFinish(root, develop, featurePrefix string) (name string, ok 
 	if develop == "" || featurePrefix == "" {
 		return "", false
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".git", "MERGE_MSG"))
+	data, err := os.ReadFile(filepath.Join(gitDir(root), "MERGE_MSG"))
 	if err != nil {
 		return "", false
 	}

@@ -77,7 +77,7 @@ func (r *Root) newNotifyBar() {
 // pushNotifyToast is r.notify's own Subscribe callback — called
 // synchronously by notify.Store.Push, always already on the UI
 // goroutine: every real trigger today (finishRsyncJob, finishPasteJob,
-// rollbackFirewallRule) only ever reaches Push from inside its own
+// reportFirewallRollback) only ever reaches Push from inside its own
 // r.app.QueueUpdateDraw callback, so this never needs a second one of
 // its own.
 //
@@ -87,13 +87,18 @@ func (r *Root) newNotifyBar() {
 // history always still lives in r.notify's own ring buffer regardless,
 // nothing here is lost, only no longer the freshest one on screen.
 func (r *Root) pushNotifyToast(m notify.Message) {
-	text := fmt.Sprintf("%s %s %s", m.Time.Format("15:04"), notifyGlyph(m.Level), m.Text)
+	text := fmt.Sprintf("%s %s %s", m.Time.Local().Format("15:04"), notifyGlyph(m.Level), tview.Escape(m.Text))
 	r.notifyBar.SetText(wrapColor(notifyColor(m.Level, r.theme), text))
 
 	x, y, width, _ := r.statusBar.GetRect()
 	r.notifyBar.SetRect(x, y, width, 1)
-	r.ShowPage(notifyToastPage)
-	r.SendToFront(notifyToastPage)
+	// Without preserveFocusAcross, tview would hand the keyboard to the
+	// toast itself: an error dialog opened just before it would no longer
+	// react to any key, and text being typed elsewhere would go nowhere.
+	r.preserveFocusAcross(func() {
+		r.ShowPage(notifyToastPage)
+		r.SendToFront(notifyToastPage)
+	})
 	r.refreshStatusBar() // the badge's own unread count just changed too
 
 	r.notifyGeneration++
@@ -112,6 +117,6 @@ func (r *Root) pushNotifyToast(m notify.Message) {
 // relevant one out from under it.
 func (r *Root) autoHideNotifyToast(generation int) {
 	if r.notifyGeneration == generation {
-		r.HidePage(notifyToastPage)
+		r.preserveFocusAcross(func() { r.HidePage(notifyToastPage) })
 	}
 }

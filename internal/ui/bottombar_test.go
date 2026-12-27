@@ -75,6 +75,11 @@ import (
 //     fixed the exact same way, for the exact same reason
 //     notifyPersistPath's own entry just above gives for not reusing
 //     $XDG_STATE_HOME directly.
+//   - $XDG_STATE_HOME: the saved tab layout, crash log and activity log
+//     (see session.StateDir). Every test that quits a Root saves its tabs
+//     there, so without this a plain `go test` replaced the developer's
+//     own saved tabs with a test's temporary directory. A fresh directory
+//     per run, not a fixed path, so no run sees another one's state.
 //   - The mail badge's own auto-detected system mailbox
 //     (mailDefaultMboxPath, mail.go): defaults to "" here too, the
 //     same reasoning as notifyPersistPath just above — a real,
@@ -85,6 +90,19 @@ func TestMain(m *testing.M) {
 	os.Setenv("HISTFILE", filepath.Join(os.TempDir(), "breakthrough-test-history-does-not-exist")) //nolint:errcheck
 	os.Setenv("XDG_RUNTIME_DIR", filepath.Join(os.TempDir(), "breakthrough-test-xdg-runtime"))     //nolint:errcheck
 	os.Setenv("XDG_DATA_HOME", filepath.Join(os.TempDir(), "breakthrough-test-xdg-data"))          //nolint:errcheck
+	stateHome, err := os.MkdirTemp("", "breakthrough-test-xdg-state-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cannot isolate $XDG_STATE_HOME:", err)
+		os.Exit(1)
+	}
+	os.Setenv("XDG_STATE_HOME", stateHome) //nolint:errcheck
+	// $HOME and $XDG_CONFIG_HOME as well: connection history, settings and
+	// SSH keys live below them, and a t.Setenv in a single test no longer
+	// protects them once a goroutine outlives that test.
+	os.MkdirAll(filepath.Join(stateHome, "home"), 0o700)             //nolint:errcheck // "go home" needs a home to go to
+	os.Setenv("HOME", filepath.Join(stateHome, "home"))              //nolint:errcheck
+	os.Setenv("XDG_CONFIG_HOME", filepath.Join(stateHome, "config")) //nolint:errcheck
+	os.Setenv("XDG_CACHE_HOME", filepath.Join(stateHome, "cache"))   //nolint:errcheck
 
 	// AI Consigliere's own env-var key tier (internal/apikey.Resolve,
 	// consigliereEnvVarForProvider): blanked out regardless of whatever
@@ -158,7 +176,9 @@ func TestMain(m *testing.M) {
 		return filepath.Join(os.TempDir(), "breakthrough-test-config-does-not-exist")
 	}
 
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(stateHome)
+	os.Exit(code)
 }
 
 // isolateUserConfigFile points userConfigFilePath (see applyColorScheme

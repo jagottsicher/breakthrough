@@ -25,6 +25,12 @@ import (
 // doesn't hang the connection dialog indefinitely.
 const dialDefaultTimeout = 10 * time.Second
 
+// dialAuthTimeout bounds the login itself, once the host key is settled.
+// Far longer than dialDefaultTimeout because a person may be involved:
+// an agent can ask to confirm a key or to touch a hardware token. Two
+// minutes is also when a default sshd (LoginGraceTime) hangs up itself.
+const dialAuthTimeout = 2 * time.Minute
+
 // DialOptions is everything Dial needs: which endpoint (Connection),
 // how to authenticate and verify its host key (AuthOptions,
 // HostKeyPrompt), and how long to wait.
@@ -49,8 +55,9 @@ type DialOptions struct {
 	// must leave this unset.
 	SkipHostKeyVerification bool
 
-	// Timeout bounds the connect+handshake; 0 means
-	// dialDefaultTimeout.
+	// Timeout bounds each step that only waits for the server: the TCP
+	// connect, the handshake up to its host key, and starting sftp. Time
+	// spent in HostKeyPrompt never counts. 0 means dialDefaultTimeout.
 	Timeout time.Duration
 }
 
@@ -114,7 +121,8 @@ func Dial(ctx context.Context, opts DialOptions) (*SFTPClient, error) {
 	}
 
 	var passwordUsed bool
-	methods := authMethods(opts.Auth, &passwordUsed)
+	methods, closeAgent := authMethods(opts.Auth, &passwordUsed)
+	defer closeAgent()
 	if len(methods) == 0 {
 		return nil, errors.New("no authentication method available: no running agent, no default private key, no password supplied")
 	}
@@ -158,15 +166,28 @@ func Dial(ctx context.Context, opts DialOptions) (*SFTPClient, error) {
 	// fails — instead of a cleanly truncated file) by truncating the
 	// destination to empty on any copy error, so a failure still looks
 	// unmistakably incomplete rather than silently corrupt.
+	//
+	// Neither call below takes a context, so as in dialSSHContext closing
+	// the connection is what makes them return.
+	startCtx, cancelStart := context.WithTimeoutCause(ctx, timeout, noAnswerError(opts.Addr(), timeout))
+	defer cancelStart()
+	stopWatching := context.AfterFunc(startCtx, func() { _ = sshClient.Close() })
+
 	sftpClient, err := sftp.NewClient(sshClient, sftp.UseConcurrentWrites(true))
+	var root string
+	if err == nil {
+		root, _ = sftpClient.Getwd()
+		if root == "" {
+			root = "/" // best-effort fallback — every SFTP server has a "/"
+		}
+	}
+	if !stopWatching() {
+		// Cancelled or timed out: the connection is already closed.
+		return nil, context.Cause(startCtx)
+	}
 	if err != nil {
 		_ = sshClient.Close()
 		return nil, fmt.Errorf("starting sftp session: %w", err)
-	}
-
-	root, err := sftpClient.Getwd()
-	if err != nil || root == "" {
-		root = "/" // best-effort fallback — every SFTP server has a "/"
 	}
 
 	authMethod := AuthMethodKeyOrAgent
@@ -183,11 +204,32 @@ func Dial(ctx context.Context, opts DialOptions) (*SFTPClient, error) {
 // exactly the same "closing the underlying connection is what actually
 // interrupts an in-flight handshake" mechanism a context-aware
 // database/sql driver relies on internally.
+//
+// config.Timeout is applied by hand for the same reason: only ssh.Dial
+// honors it, NewClientConn never looks at it. It stops while config's
+// host key callback runs (that may be a person reading a fingerprint),
+// and dialAuthTimeout takes over once the callback is done.
 func dialSSHContext(ctx context.Context, addr string, config *ssh.ClientConfig) (*ssh.Client, error) {
-	var d net.Dialer
+	d := net.Dialer{Timeout: config.Timeout}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, &ConnectionRefusedError{Addr: addr, Err: err}
+	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(config.Timeout, func() { cancel(noAnswerError(addr, config.Timeout)) })
+	defer timer.Stop()
+	loginTimer := time.AfterFunc(dialAuthTimeout, func() {
+		cancel(fmt.Errorf("logging in to %s was not finished within %s", addr, dialAuthTimeout))
+	})
+	defer loginTimer.Stop()
+	checkHostKey := config.HostKeyCallback
+	config.HostKeyCallback = func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		timer.Stop()
+		loginTimer.Stop()
+		defer loginTimer.Reset(dialAuthTimeout)
+		return checkHostKey(hostname, remote, key)
 	}
 
 	type result struct {
@@ -207,10 +249,15 @@ func dialSSHContext(ctx context.Context, addr string, config *ssh.ClientConfig) 
 	select {
 	case <-ctx.Done():
 		_ = conn.Close()
-		return nil, ctx.Err()
+		return nil, context.Cause(ctx)
 	case r := <-done:
 		return r.client, r.err
 	}
+}
+
+// noAnswerError is what a Dial that ran into its own timeout reports.
+func noAnswerError(addr string, timeout time.Duration) error {
+	return fmt.Errorf("%s did not answer within %s", addr, timeout)
 }
 
 func (c *SFTPClient) Root() string { return c.root }

@@ -1,7 +1,6 @@
 package logview
 
 import (
-	"bufio"
 	"encoding/json"
 	"io"
 	"regexp"
@@ -16,14 +15,13 @@ import (
 // fresh Open instead) would need their own io.MultiReader around the
 // already-buffered part.
 func ReadSample(r io.Reader) []string {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	var lines []string
-	for len(lines) < detectSampleSize && scanner.Scan() {
-		if strings.TrimSpace(scanner.Text()) != "" {
-			lines = append(lines, scanner.Text())
+	_ = forEachLine(r, maxLineLen, func(line string) bool {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
 		}
-	}
+		return len(lines) < detectSampleSize
+	})
 	return lines
 }
 
@@ -35,15 +33,22 @@ func ReadSample(r io.Reader) []string {
 // of a timestamp) so entries from a timestamp-less file still sort
 // close to where they actually belong instead of all collapsing onto
 // the zero time.
+//
+// Once a file has shown a real timestamp, any later line without one
+// takes over the time of the line before it instead: in practice that's
+// a continuation — a stack trace, a wrapped message — and giving it the
+// file's own mtime sorted it far away from the entry it belongs to.
+//
+// A timestamp without a zone of its own is local time, the convention
+// every logger that omits the zone follows. For a remote host's log
+// that's still this machine's zone, not the remote one's, which nothing
+// in the file reveals.
 func ParseAll(r io.Reader, fileName string, fallbackTime time.Time) ([]Entry, Format, error) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-
 	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-	}
-	if err := scanner.Err(); err != nil {
+	if err := forEachLine(r, maxLineLen, func(line string) bool {
+		lines = append(lines, line)
+		return true
+	}); err != nil {
 		return nil, FormatPlain, err
 	}
 
@@ -61,6 +66,7 @@ func ParseAll(r io.Reader, fileName string, fallbackTime time.Time) ([]Entry, Fo
 	}
 
 	entries := make([]Entry, 0, len(lines))
+	lastTime := fallbackTime
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -87,8 +93,9 @@ func ParseAll(r io.Reader, fileName string, fallbackTime time.Time) ([]Entry, Fo
 		e.File = fileName
 		e.Line = i + 1
 		if e.Time.IsZero() {
-			e.Time = fallbackTime
+			e.Time = lastTime
 		}
+		lastTime = e.Time
 		entries = append(entries, e)
 	}
 	return entries, format, nil
@@ -105,7 +112,7 @@ func parseLine(line string, format Format, fallbackTime time.Time) Entry {
 			return e
 		}
 	case FormatSyslogRFC3164:
-		if e, ok := parseRFC3164Line(line, fallbackTime.Year()); ok {
+		if e, ok := parseRFC3164Line(line, fallbackTime); ok {
 			return e
 		}
 	case FormatGeneric:
@@ -140,11 +147,27 @@ func parseJSONLine(line string) (Entry, bool) {
 	}
 
 	e := Entry{}
-	if v := firstStringField(fields, jsonTimeKeys); v != "" {
-		e.Time = parseAnyTime(v)
+	for _, k := range jsonTimeKeys {
+		switch v := fields[k].(type) {
+		case string:
+			e.Time = parseAnyTime(v)
+		case float64:
+			e.Time = epochTime(v)
+		}
+		if !e.Time.IsZero() {
+			break
+		}
 	}
-	if v := firstStringField(fields, jsonLevelKeys); v != "" {
-		e.Level = ParseLevel(v)
+	for _, k := range jsonLevelKeys {
+		switch v := fields[k].(type) {
+		case string:
+			e.Level = ParseLevel(v)
+		case float64:
+			e.Level = numericLevels[v]
+		}
+		if e.Level != LevelUnknown {
+			break
+		}
 	}
 	e.Source = firstStringField(fields, jsonSourceKeys)
 	e.Message = firstStringField(fields, jsonMessageKeys)
@@ -154,6 +177,33 @@ func parseJSONLine(line string) (Entry, bool) {
 		e.Message = line
 	}
 	return e, true
+}
+
+// numericLevels is the scale pino and bunyan write as a bare number.
+var numericLevels = map[float64]Level{
+	10: LevelTrace, 20: LevelDebug, 30: LevelInfo, 40: LevelWarn, 50: LevelError, 60: LevelFatal,
+}
+
+// epochTime converts a numeric timestamp — zap's own default is seconds
+// with a fraction, pino's milliseconds — telling the unit from its
+// magnitude: read as any smaller unit than the real one, a present-day
+// time would lie thousands of years ahead. The zero Time for anything
+// that can't be a time at all.
+func epochTime(v float64) time.Time {
+	switch {
+	case v <= 0:
+		return time.Time{}
+	case v < 1e11:
+		return time.UnixMicro(int64(v * 1e6))
+	case v < 1e14:
+		return time.UnixMicro(int64(v * 1e3))
+	case v < 1e17:
+		return time.UnixMicro(int64(v))
+	case v < 9e18:
+		return time.Unix(0, int64(v))
+	default:
+		return time.Time{}
+	}
 }
 
 func firstStringField(fields map[string]any, keys []string) string {
@@ -221,19 +271,19 @@ func rfc5424SeverityLevel(severity int) Level {
 // MESSAGE.
 var reRFC3164Fields = regexp.MustCompile(`^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|` + reISO8601SyslogTimestamp + `)\s+(\S+)\s+([^:\[\s]+)(?:\[\d+\])?:\s*(.*)$`)
 
-func parseRFC3164Line(line string, year int) (Entry, bool) {
+func parseRFC3164Line(line string, writtenBy time.Time) (Entry, bool) {
 	m := reRFC3164Fields.FindStringSubmatch(line)
 	if m == nil {
 		return Entry{}, false
 	}
-	// The classic alternative carries no year of its own (fallback
-	// year below); the ISO8601 one already has a complete, unambiguous
+	// The classic alternative carries no year of its own (see
+	// inferYear); the ISO8601 one already has a complete, unambiguous
 	// timestamp — parseAnyTime (which Time.Parse's own classic layout
 	// can never match, so trying it first costs nothing) handles it
 	// directly, including its own real year.
 	t, err := time.Parse("Jan _2 15:04:05", m[1])
 	if err == nil {
-		t = t.AddDate(year, 0, 0)
+		t = inferYear(t, writtenBy)
 	} else {
 		t = parseAnyTime(m[1])
 		if t.IsZero() {
@@ -245,6 +295,23 @@ func parseRFC3164Line(line string, year int) (Entry, bool) {
 		Source:  m[3],
 		Message: m[4],
 	}, true
+}
+
+// inferYear completes a timestamp that has no year: the latest one that
+// isn't after writtenBy, the file's own modification time — nothing in a
+// file can be younger than that. Simply taking writtenBy's year put
+// every December line of a file last written in January almost a year
+// into the future. A day of slack covers clock skew and a sender in a
+// different time zone.
+func inferYear(t, writtenBy time.Time) time.Time {
+	writtenBy = writtenBy.In(time.Local)
+	inYear := func(year int) time.Time {
+		return time.Date(year, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.Local)
+	}
+	if guess := inYear(writtenBy.Year()); !guess.After(writtenBy.Add(24 * time.Hour)) {
+		return guess
+	}
+	return inYear(writtenBy.Year() - 1)
 }
 
 // reGenericFields captures TIMESTAMP, an optional LEVEL, and MESSAGE
@@ -434,7 +501,7 @@ func parseAptHistoryTimestamp(line, prefix string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	normalized := strings.Join(strings.Fields(strings.TrimPrefix(line, prefix)), " ")
-	t, err := time.Parse("2006-01-02 15:04:05", normalized)
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", normalized, time.Local)
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -516,14 +583,15 @@ var timeLayouts = []string{
 	"Mon Jan _2 15:04:05 2006",
 }
 
-// parseAnyTime tries every timeLayouts entry and returns the zero Time
+// parseAnyTime tries every timeLayouts entry — a layout without a zone
+// means local time, see ParseAll — and returns the zero Time
 // on total failure — a line whose timestamp doesn't parse keeps
 // everything else about it (see parseLine's own fallbackTime handling
 // for what happens next), rather than being discarded outright.
 func parseAnyTime(s string) time.Time {
 	s = strings.TrimSpace(s)
 	for _, layout := range timeLayouts {
-		if t, err := time.Parse(layout, s); err == nil {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
 			return t
 		}
 	}

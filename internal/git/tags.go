@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -33,13 +32,13 @@ type Tag struct {
 // that same commit and is simply empty for a lightweight tag — Target
 // picks whichever of the two is actually the commit.
 func Tags(ctx context.Context, root string) ([]Tag, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "for-each-ref",
-		"--format=%(refname:short)%00%(objecttype)%00%(objectname)%00%(*objectname)%00%(creatordate:iso-strict)%00%(contents:subject)",
+	cmd := gitCmd(ctx, root, "for-each-ref",
+		"--format=%(refname:lstrip=2)%00%(objecttype)%00%(objectname)%00%(*objectname)%00%(creatordate:iso-strict)%00%(contents:subject)",
 		"refs/tags/")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

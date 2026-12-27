@@ -2,10 +2,10 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -14,10 +14,22 @@ import (
 // duplicated once Push/Pull (later Phase D patches) need the
 // identical "never block on an interactive credential prompt"
 // guarantee for their own network calls.
-func cmdEnvironWithoutPrompts() []string {
+//
+// GIT_SSH_COMMAND takes precedence over everything else that can choose
+// the ssh command, so it has to repeat that choice (in git's own order)
+// rather than replace it: a repository's own key or jump host is commonly
+// configured there.
+func cmdEnvironWithoutPrompts(ctx context.Context, root string) []string {
+	ssh := os.Getenv("GIT_SSH_COMMAND")
+	if ssh == "" {
+		ssh, _ = configValue(ctx, root, "core.sshCommand")
+	}
+	if program := os.Getenv("GIT_SSH"); ssh == "" && program != "" {
+		ssh = "'" + strings.ReplaceAll(program, "'", `'\''`) + "'"
+	}
 	return append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
-		"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+		"GIT_SSH_COMMAND="+cmp.Or(ssh, "ssh")+" -o BatchMode=yes",
 	)
 }
 
@@ -47,11 +59,11 @@ type Remote struct {
 // order is tracked separately so remotes come back in the same order
 // git's own config file has them, not an arbitrary one.
 func Remotes(ctx context.Context, root string) ([]Remote, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "config", "--get-regexp", `^remote\..*\.(url|pushurl)$`)
+	cmd := gitCmd(ctx, root, "config", "--get-regexp", `^remote\..*\.(url|pushurl)$`)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -149,11 +161,11 @@ func Remotes(ctx context.Context, root string) ([]Remote, error) {
 // to resolve the way there is for those two; the user's own next step
 // is a Pull first, a separate later patch.
 func PushRemote(ctx context.Context, root, remote, branch string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "push", remote, branch)
-	cmd.Env = cmdEnvironWithoutPrompts()
+	cmd := gitCmd(ctx, root, "push", remote, branch)
+	cmd.Env = cmdEnvironWithoutPrompts(ctx, root)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -178,16 +190,17 @@ func PushRemote(ctx context.Context, root, remote, branch string) error {
 // comment already explains, reused verbatim here since `git pull`
 // without --rebase is, underneath, exactly a fetch plus a merge.
 func PullRemote(ctx context.Context, root, remote, branch string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "pull", "--no-rebase", remote, branch)
-	cmd.Env = cmdEnvironWithoutPrompts()
+	cmd := gitCmd(ctx, root, "pull", "--no-rebase", remote, branch)
+	cmd.Env = cmdEnvironWithoutPrompts(ctx, root)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	before := InProgressOperation(root)
+	err := runCmd(cmd)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if InProgressOperation(root) == OperationMerge {
+		if before == OperationNone && InProgressOperation(root) == OperationMerge { // see Merge
 			return nil
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
@@ -199,11 +212,11 @@ func PullRemote(ctx context.Context, root, remote, branch string) error {
 }
 
 func FetchRemote(ctx context.Context, root, remote string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "fetch", remote)
-	cmd.Env = cmdEnvironWithoutPrompts()
+	cmd := gitCmd(ctx, root, "fetch", remote)
+	cmd.Env = cmdEnvironWithoutPrompts(ctx, root)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

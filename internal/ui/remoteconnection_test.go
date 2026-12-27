@@ -49,16 +49,11 @@ type fakeRemoteClient struct {
 
 	// writeFailAfter, when > 0, makes a fakeRemoteWriteCloser's own
 	// Write fail once its cumulative byte count would exceed this —
-	// TestPasteTransferFileTruncatesTheDestinationOnAWriteError's own
+	// TestPasteTransferFileKeepsTheOldFileOnAWriteError's own
 	// way to force exactly the "some data already landed, then a
 	// later chunk failed" case a real concurrent write can leave
 	// behind, without needing a real, flaky network failure to do it.
 	writeFailAfter int
-
-	// truncated records, by path, the size Truncate was last called
-	// with — the only way a test can observe that call at all, since
-	// nothing here ever hands the created writer itself back out.
-	truncated map[string]int64
 
 	// authMethod is whatever a test sets it to directly (the zero value,
 	// remotefs.AuthMethodUnknown, otherwise) — this fake never dials
@@ -148,27 +143,14 @@ func (w *fakeRemoteWriteCloser) Close() error {
 		w.client.content = map[string][]byte{}
 	}
 	w.client.content[w.path] = append([]byte(nil), w.buf.Bytes()...)
-	if _, _, ok := w.client.findEntry(w.path); !ok {
-		dir := path.Dir(w.path)
-		w.client.entries[dir] = append(w.client.entries[dir], fsops.Entry{Name: path.Base(w.path), Type: fsops.TypeFile})
-	}
-	return nil
-}
-
-// Truncate mirrors *sftp.File's own method of the same name — see
-// pasteTransferFile's own doc comment for why a failed transfer calls
-// it. Real files truncate in place, so this discards everything past
-// size rather than treating a shorter buffer as a fresh one.
-func (w *fakeRemoteWriteCloser) Truncate(size int64) error {
-	if w.client.truncated == nil {
-		w.client.truncated = map[string]int64{}
-	}
-	w.client.truncated[w.path] = size
-	w.buf.Truncate(int(size))
 	return nil
 }
 
 func (f *fakeRemoteClient) Create(p string) (io.WriteCloser, error) {
+	if _, _, ok := f.findEntry(p); !ok { // like a real server, already on open
+		dir := path.Dir(p)
+		f.entries[dir] = append(f.entries[dir], fsops.Entry{Name: path.Base(p), Type: fsops.TypeFile})
+	}
 	return &fakeRemoteWriteCloser{client: f, path: p}, nil
 }
 

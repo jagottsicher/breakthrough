@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -166,7 +165,7 @@ func (p OpenAICompat) Reply(ctx context.Context, req Request) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readBody(resp)
 	if err != nil {
 		return "", fmt.Errorf("consigliere: reading response: %w", err)
 	}

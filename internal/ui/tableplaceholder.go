@@ -36,7 +36,7 @@ import (
 // enableTableSelection — while something has gone wrong reading the
 // underlying data again later.
 func showTablePlaceholder(table *tview.Table, text string, color tcell.Color) {
-	table.SetCell(1, 0, tview.NewTableCell(text).SetTextColor(color).SetSelectable(false))
+	table.SetCell(1, 0, tview.NewTableCell(tview.Escape(text)).SetTextColor(color).SetSelectable(false))
 	table.SetSelectable(false, false)
 	table.Select(1, 0)
 }

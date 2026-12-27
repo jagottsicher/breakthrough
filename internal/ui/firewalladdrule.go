@@ -17,10 +17,12 @@
 // TUI for the duration rather than capturing output non-interactively.
 //
 // A rule that could plausibly cut off an already-established SSH
-// session (see firewall.NewRuleSpec.IsSSHRelevant) arms an automatic
-// rollback once applied, but only when this breakthrough process is
-// itself running over SSH (see firewall.RunningOverSSH) — see
-// armFirewallRollback below.
+// session (see firewall.NewRuleSpec.IsSSHRelevant) is applied together
+// with its own automatic revert, but only when this breakthrough process
+// is itself running over SSH (see firewall.RunningOverSSH) — see
+// firewallNeedsGuard and applyGuardedFirewallRule below. The revert is a
+// detached root process (see firewall.Guard), not a timer in here: it
+// happens just the same once breakthrough has quit or the session is gone.
 package ui
 
 import (
@@ -28,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +162,10 @@ func firewallActionFromConfigValue(v string) firewall.Action {
 func (r *Root) openFirewallAddRule() {
 	switch r.firewall.Snapshot.Backend {
 	case firewall.BackendNone:
+		if r.firewall.Err != nil {
+			r.showError(fmt.Errorf("firewall: can't add a rule without knowing which firewall is active: %w", r.firewall.Err))
+			return
+		}
 		r.showError(fmt.Errorf("firewall: no supported backend (ufw, nftables, or iptables) is active on this system"))
 		return
 	case firewall.BackendNFTables:
@@ -369,7 +376,7 @@ func (r *Root) newFirewallAddRuleLayout() *tview.Flex {
 
 func (r *Root) setFirewallAddRuleStatus(text string, color tcell.Color) {
 	r.firewall.AddRuleStatus.SetTextColor(color)
-	r.firewall.AddRuleStatus.SetText(text)
+	r.firewall.AddRuleStatus.SetText(tview.Escape(text))
 }
 
 func (r *Root) cancelFirewallAddRule() {
@@ -447,6 +454,10 @@ func (r *Root) submitFirewallAddRule() {
 		r.setFirewallAddRuleStatus(err.Error(), r.theme.CriticalText)
 		return
 	}
+	if r.firewallRollbackPendingFor(spec) {
+		r.setFirewallAddRuleStatus("a rule for the same traffic is still waiting to be kept or reverted", r.theme.CriticalText)
+		return
+	}
 	backend := r.firewall.Snapshot.Backend
 	command, err := firewall.AddRuleCommand(backend, spec)
 	if err != nil {
@@ -455,6 +466,9 @@ func (r *Root) submitFirewallAddRule() {
 	}
 
 	message := fmt.Sprintf("Run this exact command now? sudo %s", command)
+	if firewallNeedsGuard(spec) {
+		message += fmt.Sprintf(" (reverts itself after %s unless kept)", firewallRollbackTimeout)
+	}
 	r.openConfirm(message, "Yes, add rule", func() {
 		r.applyFirewallAddRule(backend, spec, command)
 	})
@@ -484,6 +498,11 @@ func (r *Root) submitFirewallAddRule() {
 func (r *Root) applyFirewallAddRule(backend firewall.Backend, spec firewall.NewRuleSpec, command string) {
 	r.hideOverlay() // the "Add rule" form itself — the Firewall screen underneath stays open
 
+	if firewallNeedsGuard(spec) {
+		r.applyGuardedFirewallRule(backend, spec, command)
+		return
+	}
+
 	runErr := r.runFirewallCommandFullScreen(command)
 	r.reloadFirewall()
 
@@ -493,10 +512,6 @@ func (r *Root) applyFirewallAddRule(backend firewall.Backend, spec firewall.NewR
 		return
 	}
 	r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("added rule: %s", command))
-
-	if spec.Action != firewall.ActionAllow && spec.IsSSHRelevant() && firewall.RunningOverSSH() {
-		r.armFirewallRollback(backend, spec)
-	}
 }
 
 // runFirewallCommandFullScreen suspends the TUI and runs "sudo
@@ -519,39 +534,99 @@ func (r *Root) runFirewallCommandFullScreen(command string) error {
 	return runErr
 }
 
-// armFirewallRollback starts the self-lockout rollback (see this
-// file's own doc comment): a real timer that reverts spec via
-// rollbackFirewallRule once firewallRollbackTimeout passes, plus a
-// countdown overlay offering "Keep this rule" to cancel it early.
-// Called only once per applied rule — a second SSH-relevant rule
-// applied while one rollback is already armed replaces it outright
-// (see its own r.firewall.RollbackTimer.Stop() below) rather than
-// stacking two independent rollbacks that could race each other's own
-// DeleteRuleCommand.
-func (r *Root) armFirewallRollback(backend firewall.Backend, spec firewall.NewRuleSpec) {
-	if r.firewall.RollbackTimer != nil {
-		r.firewall.RollbackTimer.Stop()
-	}
-	if r.firewall.RollbackCancel != nil {
-		r.firewall.RollbackCancel()
-	}
+// firewallNeedsGuard reports whether applying spec could cut off the SSH
+// session breakthrough itself is running in.
+func firewallNeedsGuard(spec firewall.NewRuleSpec) bool {
+	return spec.Action != firewall.ActionAllow && spec.IsSSHRelevant() && firewall.RunningOverSSH()
+}
 
-	r.firewall.RollbackBackend = backend
-	r.firewall.RollbackSpec = spec
-	r.firewall.RollbackDeadline = time.Now().Add(firewallRollbackTimeout)
-	r.firewall.RollbackTimer = time.AfterFunc(firewallRollbackTimeout, func() {
-		r.app.QueueUpdateDraw(func() {
-			r.rollbackFirewallRule()
-		})
+// firewallGuard is the part of *firewall.Guard this file uses.
+type firewallGuard interface {
+	Command(firewall.Backend, firewall.NewRuleSpec) ([]string, error)
+	Keep() error
+	Status() (firewall.GuardStatus, time.Time, error)
+	Close()
+}
+
+// newFirewallGuard and runFirewallGuard are swappable so no test ever
+// starts a real sudo.
+var newFirewallGuard = func(timeout time.Duration) (firewallGuard, error) {
+	return firewall.NewGuard(timeout)
+}
+
+// runFirewallGuard runs argv full-screen, the same way
+// runFirewallCommandFullScreen does — except directly rather than through
+// a shell, and showing command, the one line of argv that matters.
+var runFirewallGuard = func(r *Root, argv []string, command string) error {
+	var runErr error
+	r.suspend(func() {
+		fmt.Printf("$ sudo %s\n", command)
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		runErr = cmd.Run()
+		fmt.Print("\n[Press Esc to return to breakthrough]\n")
+		waitForEscape()
 	})
+	return runErr
+}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	r.firewall.RollbackCancel = cancel
-	r.updateFirewallRollbackText()
-	onPanic := func() { cancel() }
-	r.safeGo("firewall rollback countdown", onPanic, func() { r.animateFirewallRollbackCountdown(ctx) })
+// firewallRollback is one applied rule still waiting to be kept or
+// reverted. Each has a guard of its own, so a second rule never touches
+// the first one's.
+type firewallRollback struct {
+	Spec     firewall.NewRuleSpec
+	Command  string // what applied it, for display and the log
+	Guard    firewallGuard
+	Deadline time.Time
+	Keeping  bool // "Keep this rule" was chosen, the guard hasn't confirmed it yet
+}
 
-	width, height := 60, 5
+// firewallRollbackGrace is how long after its deadline a revert may still
+// be running before its silence counts as a failure.
+const firewallRollbackGrace = 15 * time.Second
+
+// applyGuardedFirewallRule applies spec under a firewall.Guard and, if
+// that changed anything, opens the countdown overlay offering "Keep this
+// rule".
+func (r *Root) applyGuardedFirewallRule(backend firewall.Backend, spec firewall.NewRuleSpec, command string) {
+	guard, err := newFirewallGuard(firewallRollbackTimeout)
+	if err != nil {
+		r.showError(fmt.Errorf("firewall: self-lockout protection: %w", err))
+		return
+	}
+	argv, err := guard.Command(backend, spec)
+	if err != nil {
+		guard.Close()
+		r.showError(err)
+		return
+	}
+	runErr := runFirewallGuard(r, argv, command)
+	r.reloadFirewall()
+
+	// Even a run that ended in an error (the terminal went away halfway,
+	// say) may have left a rule and its revert behind: the guard knows.
+	status, since, statusErr := guard.Status()
+	if status == firewall.GuardNone && statusErr == nil {
+		guard.Close()
+		if runErr != nil {
+			r.activity.Logger.Error(activitylog.CategoryFirewall, fmt.Sprintf("add rule %q: %v", command, runErr))
+			r.showError(fmt.Errorf("firewall: %s: %w", command, runErr))
+			return
+		}
+		r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("rule already existed, nothing changed: %s", command))
+		return
+	}
+	r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("added rule: %s", command))
+
+	if since.IsZero() {
+		since = time.Now()
+	}
+	r.firewall.Rollbacks = append(r.firewall.Rollbacks, &firewallRollback{
+		Spec: spec, Command: command, Guard: guard, Deadline: since.Add(firewallRollbackTimeout),
+	})
+	r.startFirewallRollbackCountdown()
+
+	width, height := 60, 6
 	_, _, screenWidth, screenHeight := r.GetRect()
 	if width > screenWidth-4 {
 		width = screenWidth - 4
@@ -559,14 +634,38 @@ func (r *Root) armFirewallRollback(backend firewall.Backend, spec firewall.NewRu
 	x := (screenWidth - width) / 2
 	y := (screenHeight - height) / 2
 	r.firewall.RollbackLayout.SetRect(x, y, width, height)
+	r.updateFirewallRollbackText()
 	r.pushOverlay(firewallRollbackPage, r.firewall.RollbackLayout, nil)
+	r.pollFirewallRollbacks() // Escape may have been pressed only after the revert
 }
 
-// animateFirewallRollbackCountdown refreshes firewall.RollbackText once
-// a second until ctx is cancelled (by keepFirewallRule or
-// rollbackFirewallRule, whichever runs first) — the same ticker-driven
-// live-update shape animateConnectProgress already establishes for its
-// own "Connecting…" animation.
+// firewallRollbackPendingFor reports whether a rule for the same traffic
+// is still waiting for its own revert. Adding another one on top would
+// make either revert restore the wrong state: ufw replaces rules that only
+// differ in their action (see guard_revert.sh).
+func (r *Root) firewallRollbackPendingFor(spec firewall.NewRuleSpec) bool {
+	return slices.ContainsFunc(r.firewall.Rollbacks, func(p *firewallRollback) bool {
+		return p.Spec.SameMatch(spec)
+	})
+}
+
+// startFirewallRollbackCountdown starts the once-a-second poll, unless an
+// earlier rule's own is still running.
+func (r *Root) startFirewallRollbackCountdown() {
+	if r.firewall.RollbackCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.firewall.RollbackCancel = cancel
+	onPanic := func() { cancel() }
+	r.safeGo("firewall rollback countdown", onPanic, func() { r.animateFirewallRollbackCountdown(ctx) })
+}
+
+// animateFirewallRollbackCountdown ticks once a second for as long as a
+// revert is pending (see updateFirewallRollbackText for what a tick
+// actually redraws, pollFirewallRollbacks for what it asks) — the same
+// ticker/context-cancellation/QueueUpdateDraw shape animateSplashText
+// already establishes for its own animation.
 func (r *Root) animateFirewallRollbackCountdown(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -580,7 +679,7 @@ func (r *Root) animateFirewallRollbackCountdown(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				r.updateFirewallRollbackText()
+				r.pollFirewallRollbacks()
 			})
 		case <-ctx.Done():
 			return
@@ -588,17 +687,64 @@ func (r *Root) animateFirewallRollbackCountdown(ctx context.Context) {
 	}
 }
 
-// updateFirewallRollbackText renders the countdown overlay's own
-// remaining-seconds text — never negative: the timer's own AfterFunc
-// callback is what actually fires the rollback once the deadline
-// passes, this just reflects however much time is left until then.
-func (r *Root) updateFirewallRollbackText() {
-	remaining := time.Until(r.firewall.RollbackDeadline).Round(time.Second)
-	if remaining < 0 {
-		remaining = 0
+// pollFirewallRollbacks asks every pending guard how far it is, and
+// reports each one that has come to an end. Only the guard's own word
+// counts, never the clock: a failed revert is exactly the one case this
+// app must never swallow silently.
+func (r *Root) pollFirewallRollbacks() {
+	var pending []*firewallRollback
+	var reports []func()
+	for _, p := range r.firewall.Rollbacks {
+		status, _, err := p.Guard.Status()
+		if status == firewall.GuardArmed && time.Now().Before(p.Deadline.Add(firewallRollbackGrace)) {
+			pending = append(pending, p)
+			continue
+		}
+		p.Guard.Close()
+		reports = append(reports, func() { r.reportFirewallRollback(p, status, err) })
 	}
+	r.firewall.Rollbacks = pending
+	if len(pending) == 0 && r.firewall.RollbackCancel != nil {
+		r.firewall.RollbackCancel()
+		r.firewall.RollbackCancel = nil
+	}
+	r.updateFirewallRollbackText()
+	if len(reports) == 0 {
+		return
+	}
+	r.reloadFirewall()
+	for _, report := range reports {
+		report()
+	}
+}
+
+// currentFirewallRollback is the one the overlay is about: the oldest
+// still undecided.
+func (r *Root) currentFirewallRollback() *firewallRollback {
+	for _, p := range r.firewall.Rollbacks {
+		if !p.Keeping {
+			return p
+		}
+	}
+	return nil
+}
+
+// updateFirewallRollbackText refreshes the countdown overlay's own text in
+// place — RollbackLayout stays exactly the same widget tree throughout,
+// only its text changes each tick — and closes it once nothing is left to
+// decide.
+func (r *Root) updateFirewallRollbackText() {
+	p := r.currentFirewallRollback()
+	if p == nil {
+		r.firewall.RollbackText.SetText("Nothing left to decide.")
+		if r.activePage == firewallRollbackPage {
+			r.hideOverlay()
+		}
+		return
+	}
+	remaining := max(0, time.Until(p.Deadline).Round(time.Second))
 	r.firewall.RollbackText.SetText(fmt.Sprintf(
-		"SSH-relevant rule applied.\nReverts automatically in %s unless kept.", remaining))
+		"SSH-relevant rule applied:\n%s\nReverts automatically in %s unless kept.", p.Command, remaining))
 }
 
 // newFirewallRollbackLayout builds the self-lockout countdown overlay
@@ -621,68 +767,49 @@ func (r *Root) newFirewallRollbackLayout() *tview.Flex {
 		AddItem(r.firewall.RollbackKeepBtn, 20, 0, false).
 		AddItem(tview.NewBox(), 0, 1, false)
 	content := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(r.firewall.RollbackText, 2, 0, true).
+		AddItem(r.firewall.RollbackText, 3, 0, true).
 		AddItem(buttons, 1, 0, false)
 	return tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(r.firewall.RollbackTitleBar, 1, 0, false).
 		AddItem(content, 0, 1, true)
 }
 
-// keepFirewallRule is "Keep this rule": stops the armed rollback dead
-// (both the real time.AfterFunc and the countdown's own ticker
-// goroutine) and closes the overlay — the rule stays exactly as
-// applied, no DeleteRuleCommand ever runs.
+// keepFirewallRule is "Keep this rule": asks the guard of the rule the
+// overlay is showing to stand down. Success is only reported once the
+// guard confirms it (see reportFirewallRollback).
 func (r *Root) keepFirewallRule() {
-	if r.firewall.RollbackTimer != nil {
-		r.firewall.RollbackTimer.Stop()
-		r.firewall.RollbackTimer = nil
+	if p := r.currentFirewallRollback(); p != nil {
+		if err := p.Guard.Keep(); err != nil {
+			r.showError(fmt.Errorf("firewall: the rule can't be kept and will be reverted: %w", err))
+			return
+		}
+		p.Keeping = true
 	}
-	if r.firewall.RollbackCancel != nil {
-		r.firewall.RollbackCancel()
-		r.firewall.RollbackCancel = nil
-	}
-	r.activity.Logger.Action(activitylog.CategoryFirewall, "kept SSH-relevant rule (self-lockout rollback cancelled)")
-	r.hideOverlay()
+	r.updateFirewallRollbackText()
 }
 
-// rollbackFirewallRule is the armed timer's own automatic action once
-// firewallRollbackTimeout passes unconfirmed: builds and runs the exact
-// DeleteRuleCommand that reverses the rule armFirewallRollback recorded
-// (see firewall.DeleteRuleCommand), the same full-screen/sudo execution
-// applyFirewallAddRule's own addition used to apply it in the first
-// place, then reports the outcome — a failed rollback is exactly the
-// one case this app must never swallow silently: whoever is watching
-// needs to know the rule is still in place.
-func (r *Root) rollbackFirewallRule() {
-	if r.firewall.RollbackCancel != nil {
-		r.firewall.RollbackCancel()
-		r.firewall.RollbackCancel = nil
+// reportFirewallRollback tells how one guarded rule ended — in the log, in
+// the notifications, and, unless it simply was kept as asked, on screen.
+func (r *Root) reportFirewallRollback(p *firewallRollback, status firewall.GuardStatus, statusErr error) {
+	switch status {
+	case firewall.GuardKept:
+		r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("kept SSH-relevant rule: %s", p.Command))
+	case firewall.GuardReverted:
+		r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("self-lockout rollback: reverted %s", p.Command))
+		const text = "the SSH-relevant rule wasn't confirmed in time and has been reverted"
+		r.notify.Push(notify.LevelInfo, notify.CategoryFirewall, text)
+		r.showBackgroundError(fmt.Errorf("firewall: %s: %s", text, p.Command))
+	case firewall.GuardGone:
+		r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("self-lockout rollback: %s was already removed", p.Command))
+		r.notify.Push(notify.LevelInfo, notify.CategoryFirewall, "the SSH-relevant rule had already been removed, nothing was reverted")
+	default:
+		// Failed, or no answer at all.
+		text := fmt.Sprintf("self-lockout rollback failed — the rule may still be in place, check it by hand: %s", p.Command)
+		if statusErr != nil {
+			text += fmt.Sprintf(" (%v)", statusErr)
+		}
+		r.activity.Logger.Error(activitylog.CategoryFirewall, text)
+		r.notify.Push(notify.LevelError, notify.CategoryFirewall, text)
+		r.showBackgroundError(fmt.Errorf("firewall: %s", text))
 	}
-	r.firewall.RollbackTimer = nil
-	if r.activePage == firewallRollbackPage {
-		r.hideOverlay()
-	}
-
-	backend, spec := r.firewall.RollbackBackend, r.firewall.RollbackSpec
-	command, err := firewall.DeleteRuleCommand(backend, spec)
-	if err != nil {
-		r.activity.Logger.Error(activitylog.CategoryFirewall, fmt.Sprintf("self-lockout rollback: %v", err))
-		r.notify.Push(notify.LevelError, notify.CategoryFirewall, fmt.Sprintf("self-lockout rollback: %v", err))
-		r.showError(fmt.Errorf("firewall: self-lockout rollback: %w", err))
-		return
-	}
-
-	runErr := r.runFirewallCommandFullScreen(command)
-	r.reloadFirewall()
-	if runErr != nil {
-		r.activity.Logger.Error(activitylog.CategoryFirewall, fmt.Sprintf("self-lockout rollback %q: %v", command, runErr))
-		r.notify.Push(notify.LevelError, notify.CategoryFirewall,
-			fmt.Sprintf("self-lockout rollback failed — the rule is still in place: %v", runErr))
-		r.showError(fmt.Errorf("firewall: self-lockout rollback failed — the rule is still in place: %s: %w", command, runErr))
-		return
-	}
-	r.activity.Logger.Action(activitylog.CategoryFirewall, fmt.Sprintf("self-lockout rollback: %s", command))
-	r.notify.Push(notify.LevelInfo, notify.CategoryFirewall,
-		"the SSH-relevant rule wasn't confirmed in time and has been reverted")
-	r.showError(fmt.Errorf("firewall: the SSH-relevant rule wasn't confirmed in time and has been reverted"))
 }

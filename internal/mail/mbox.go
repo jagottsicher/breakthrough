@@ -2,19 +2,16 @@ package mail
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"strings"
 )
 
-// mboxScanBufferInitial/mboxScanBufferMax size bufio.Scanner's own
-// buffer generously — a real header line (a long Subject/References/
-// Received chain) can run well past bufio.Scanner's own 64KB default
-// max, which would otherwise abort the whole scan with
-// bufio.ErrTooLong partway through a real mailbox.
-const (
-	mboxScanBufferInitial = 64 * 1024
-	mboxScanBufferMax     = 1 << 20 // 1MB
-)
+// mboxReadBuffer is how much of a line UnreadCount looks at. Neither an
+// envelope line nor a Status header is ever longer, and whatever follows
+// on a longer line (an unwrapped base64 attachment, say) is skipped
+// without being kept — no line length can make the count fail.
+const mboxReadBuffer = 64 * 1024
 
 // MboxSource is one local mbox mailbox — the classic Unix mail spool
 // format (see feature_ideas.txt's own "0f. E-Mail-Client-Integration"
@@ -70,13 +67,16 @@ func (m MboxSource) UnreadCount() (int, error) {
 	}
 	defer func() { _ = f.Close() }() // read-only; nothing to do if this fails
 
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, mboxScanBufferInitial), mboxScanBufferMax)
+	reader := bufio.NewReaderSize(f, mboxReadBuffer)
 
 	unread := 0
 	inMessage := false
 	inHeaders := false
 	hasReadStatus := false
+	// Only a "From " after a blank line (or at the very top) starts a new
+	// message; anywhere else it is an ordinary sentence in the text.
+	afterBlank := true
+	continued := false // the piece about to be read belongs to a line already looked at
 
 	finishMessage := func() {
 		if inMessage && !hasReadStatus {
@@ -84,9 +84,23 @@ func (m MboxSource) UnreadCount() (int, error) {
 		}
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "From ") {
+	for {
+		piece, isPrefix, err := reader.ReadLine()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+		if continued {
+			continued = isPrefix
+			continue
+		}
+		continued = isPrefix
+		line := string(piece)
+		startsMessage := afterBlank && strings.HasPrefix(line, "From ")
+		afterBlank = line == ""
+		if startsMessage {
 			finishMessage()
 			inMessage, inHeaders, hasReadStatus = true, true, false
 			continue
@@ -103,9 +117,5 @@ func (m MboxSource) UnreadCount() (int, error) {
 		}
 	}
 	finishMessage()
-
-	if err := scanner.Err(); err != nil {
-		return 0, err
-	}
 	return unread, nil
 }

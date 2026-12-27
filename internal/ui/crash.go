@@ -106,7 +106,7 @@ func allStacks() []byte {
 // directly here — to reset whatever "in progress" flag fn's own caller
 // owns (e.g. cancelHashComputation), so the UI doesn't end up stuck
 // believing a background task is still running forever, before
-// showError reports it to the user.
+// showBackgroundError reports it to the user.
 //
 // name identifies which of this app's own background tasks it was, in
 // the log and in the error message — not the file/line a stack trace
@@ -126,7 +126,7 @@ func (r *Root) safeGo(name string, onPanic func(), fn func()) {
 					if onPanic != nil {
 						onPanic()
 					}
-					r.showError(fmt.Errorf("%s", msg))
+					r.showBackgroundError(fmt.Errorf("%s", msg))
 				})
 			}
 		}()

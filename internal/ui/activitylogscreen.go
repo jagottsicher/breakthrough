@@ -274,7 +274,7 @@ func filterActivityLogEntries(entries []activitylog.Entry, keyword, timeExpr str
 // one further place that would otherwise need to agree with those two
 // by coincidence instead of by sharing the one literal.
 func activityLogTimeText(t time.Time) string {
-	return t.Format("2006-01-02 15:04:05")
+	return t.Local().Format("2006-01-02 15:04:05")
 }
 
 // activityLogLevelColor picks Errors' own red and Actions' own green —
@@ -348,7 +348,7 @@ func (r *Root) renderActivityLog() {
 		cell(activityLogColTime, activityLogTimeText(e.Time), r.theme.Text)
 		cell(activityLogColLevel, e.Level.String(), levelColor)
 		cell(activityLogColCategory, string(e.Category), r.theme.Text)
-		cell(activityLogColMessage, e.Message, r.theme.Text)
+		cell(activityLogColMessage, tview.Escape(e.Message), r.theme.Text) // a file name may well contain "[...]"
 	}
 
 	// Keep the cursor in range after a refresh changed how many rows

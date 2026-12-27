@@ -1,9 +1,9 @@
 package firewall
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -22,24 +22,16 @@ func UFWActive(output string) bool {
 	return false
 }
 
-// ufwColumns splits one of ufw status verbose's own table rows into its
-// three columns (To, Action, From) — each column padded with runs of
-// two or more spaces between it and the next, confirmed against real
-// `ufw status verbose` output, not guessed. A plain strings.Fields
-// would also split "ALLOW IN" or a "Anywhere on eth0" interface
-// qualifier into separate fields, which is exactly what this needs to
-// keep together.
-var ufwColumnSplit = regexp.MustCompile(`\s{2,}`)
+// ufwRuleLine takes one of ufw status verbose's own table rows apart into
+// To, Action, Direction, and From. Anchored on the action word rather than
+// on the columns' own padding: ufw pads "To" to 26 characters but never
+// cuts it, so a longer one (an IPv6 address with a port, say) is followed
+// by a single space.
+var ufwRuleLine = regexp.MustCompile(`^(.+?)\s+(ALLOW|DENY|REJECT|LIMIT)(?:\s+(IN|OUT|FWD))?\s+(\S.*)$`)
 
-func ufwColumns(line string) []string {
-	var cols []string
-	for _, c := range ufwColumnSplit.Split(strings.TrimSpace(line), -1) {
-		if c != "" {
-			cols = append(cols, c)
-		}
-	}
-	return cols
-}
+// ufwLineSuffix is what ufw appends after "From": a "(log)"/"(log-all)"
+// marker, and the rule's own "# comment".
+var ufwLineSuffix = regexp.MustCompile(`(\s+\(log(-all)?\))?(\s+#\s.*)?$`)
 
 // ParseUFWStatusVerbose parses `ufw status verbose`'s own table into
 // Rules. Only the "To / Action / From" rule table is used — the
@@ -47,44 +39,35 @@ func ufwColumns(line string) []string {
 // skipped by looking for the table's own "--  ------  ----" separator
 // row first, the one fixed anchor every real ufw version prints
 // regardless of locale or how many rules follow.
-func ParseUFWStatusVerbose(output string) ([]Rule, error) {
-	lines := strings.Split(output, "\n")
-
-	start := -1
-	for i, line := range lines {
-		cols := ufwColumns(line)
-		if len(cols) == 3 && strings.Trim(cols[0], "-") == "" && strings.Trim(cols[1], "-") == "" && strings.Trim(cols[2], "-") == "" {
-			start = i + 1
-			break
-		}
-	}
-	if start < 0 {
-		return nil, nil // inactive, or no rules configured at all — not an error
+//
+// "FWD" rows (ufw route) are left out for the same reason
+// ParseIPTablesSave leaves out the FORWARD chain. A row that can't be
+// understood is still returned, marked Partial, rather than costing the
+// user the sight of every other rule.
+func ParseUFWStatusVerbose(output string) []Rule {
+	separator := ufwSeparator.FindStringIndex(output)
+	if separator == nil {
+		return nil // inactive, or no rules configured at all — not an error
 	}
 
 	var rules []Rule
 	order := 1
-	for _, line := range lines[start:] {
+	for _, line := range strings.Split(output[separator[1]:], "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		cols := ufwColumns(line)
-		if len(cols) != 3 {
-			return nil, fmt.Errorf("ufw status verbose: unrecognized rule line %q", line)
-		}
-		expanded, err := parseUFWRuleLine(cols[0], cols[1], cols[2])
-		if err != nil {
-			return nil, fmt.Errorf("ufw status verbose: %w (line %q)", err, line)
-		}
-		for i := range expanded {
-			expanded[i].Order = order
-			expanded[i].Raw = line
+		for _, rule := range parseUFWRuleLine(line) {
+			rule.Backend = BackendUFW
+			rule.Order = order
+			rule.Raw = line
 			order++
+			rules = append(rules, rule)
 		}
-		rules = append(rules, expanded...)
 	}
-	return rules, nil
+	return rules
 }
+
+var ufwSeparator = regexp.MustCompile(`(?m)^-+\s+-+\s+-+[ \t]*$`)
 
 // stripV6Suffix removes ufw's own trailing " (v6)" marker — printed on
 // both the To and From columns of the IPv6 twin ufw shows right
@@ -93,28 +76,30 @@ func ParseUFWStatusVerbose(output string) ([]Rule, error) {
 // v6 one as an ordinary row of its own (rather than dropping it) is the
 // accurate answer, "seen once per address family, same as ufw itself
 // already prints it" — this just stops that marker leaking into a port
-// number or CIDR this package would otherwise fail to parse.
+// number or CIDR this package would otherwise fail to parse (see
+// Rule.Family for where the information itself ends up).
 func stripV6Suffix(s string) string {
 	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "(v6)"))
 }
 
-// parseUFWRuleLine reads one already-split (To, Action, From) triple
-// and returns one Rule per port in "To" — ufw status verbose groups
+// parseUFWRuleLine reads one table row and returns one Rule per port in "To" — ufw status verbose groups
 // several ports sharing one rule into a single comma-separated line
 // ("80,443/tcp"), which this expands back into one row per port so
 // each one lines up with its own PortLabel/service name. "To" also
 // carries an "on <iface>" suffix for a rule scoped to one NIC; "Action"
 // is "ALLOW"/"DENY"/"REJECT"/"LIMIT" optionally followed by "IN"/"OUT"
 // (ufw omits the direction word for its own default "IN" rules); "From"
-// is the source address/CIDR, "Anywhere" for no restriction.
-func parseUFWRuleLine(to, action, from string) ([]Rule, error) {
-	var base Rule
-
-	actionFields := strings.Fields(action)
-	if len(actionFields) == 0 {
-		return nil, fmt.Errorf("empty action column")
+// is the source address/CIDR, "Anywhere" for no restriction. Returns nil
+// for a "FWD" row.
+func parseUFWRuleLine(line string) []Rule {
+	unknown := []Rule{{Action: ActionOther, Partial: true}}
+	m := ufwRuleLine.FindStringSubmatch(strings.TrimSpace(ufwLineSuffix.ReplaceAllString(line, "")))
+	if m == nil {
+		return unknown
 	}
-	switch strings.ToUpper(actionFields[0]) {
+
+	var base Rule
+	switch m[2] {
 	case "ALLOW":
 		base.Action = ActionAllow
 	case "DENY":
@@ -127,59 +112,99 @@ func parseUFWRuleLine(to, action, from string) ([]Rule, error) {
 		// "does this get in" purposes, until this screen grows a fourth,
 		// LIMIT-specific action of its own.
 		base.Action = ActionAllow
-	default:
-		return nil, fmt.Errorf("unrecognized action %q", action)
 	}
-	base.Direction = DirectionIn
-	if len(actionFields) > 1 && strings.EqualFold(actionFields[1], "OUT") {
+	switch m[3] {
+	case "FWD":
+		return nil
+	case "OUT":
 		base.Direction = DirectionOut
 	}
 
-	target := stripV6Suffix(to)
-	toFields := strings.Fields(target)
-	if len(toFields) >= 3 && strings.EqualFold(toFields[len(toFields)-2], "on") {
-		base.Interface = toFields[len(toFields)-1]
-		target = strings.Join(toFields[:len(toFields)-2], " ")
+	to, toOK := parseUFWSide(m[1])
+	from, fromOK := parseUFWSide(m[4])
+	base.Destination, base.Source = to.addr, from.addr
+	base.Protocol = cmp.Or(to.proto, from.proto)
+	// ufw names the interface on this host's own side of the rule: next to
+	// "To" for incoming, next to "From" for outgoing.
+	base.Interface = to.iface
+	if base.Direction == DirectionOut {
+		base.Interface = from.iface
 	}
-
-	from = stripV6Suffix(from)
-	if !strings.EqualFold(from, "Anywhere") {
-		base.Source = from
+	base.Family = familyIPv4
+	if to.v6 || from.v6 {
+		base.Family = familyIPv6
 	}
-
-	if strings.EqualFold(target, "Anywhere") {
-		return []Rule{base}, nil
-	}
-
-	ports, proto, ok := parsePortList(target)
-	if !ok {
-		base.Destination = target
-		return []Rule{base}, nil
-	}
-	rules := make([]Rule, len(ports))
-	for i, p := range ports {
-		r := base
-		r.PortFrom, r.PortTo, r.Protocol = p, p, proto
-		rules[i] = r
-	}
-	return rules, nil
+	// A source port has no field of its own in Rule.
+	base.Partial = !toOK || !fromOK || len(from.ports) > 0
+	return perPortRange(base, to.ports)
 }
 
-// parsePortList reads ufw's own "22/tcp", bare "22" (any protocol), or
-// comma-grouped "80,443/tcp" port notation, common to a single
-// "Action"/"From" pair sharing one rule.
-func parsePortList(s string) (ports []int, proto string, ok bool) {
-	numeric := s
-	if i := strings.IndexByte(s, '/'); i >= 0 {
-		proto = s[i+1:]
-		numeric = s[:i]
+// ufwSide is one side ("To" or "From") of a ufw rule, taken apart.
+type ufwSide struct {
+	addr, proto, iface string
+	ports              []portRange
+	v6                 bool
+}
+
+var (
+	ufwOnInterface = regexp.MustCompile(` on (\S+)$`)
+	ufwAppName     = regexp.MustCompile(` \(.+\)$`)
+	ufwProtocol    = regexp.MustCompile(`/([a-z][a-z0-9]*)$`)
+)
+
+// parseUFWSide reads "[address] [ports][/proto] [(App)] [(v6)] [on iface]",
+// the shape ufw prints both columns in — "Anywhere" standing in for a side
+// with neither address nor port. ok is false for anything else.
+func parseUFWSide(s string) (side ufwSide, ok bool) {
+	s = strings.TrimSpace(s)
+	if m := ufwOnInterface.FindStringSubmatch(s); m != nil {
+		side.iface = m[1]
+		s = strings.TrimSuffix(s, m[0])
 	}
+	side.v6 = strings.Contains(s, "(v6)")
+	s = stripV6Suffix(s)
+	// The application profile a port came from, "22/tcp (OpenSSH)": the
+	// port right before it already says everything that matters here.
+	s = ufwAppName.ReplaceAllString(s, "")
+
+	fields := strings.Fields(s)
+	if len(fields) == 0 || len(fields) > 2 {
+		return side, false
+	}
+	last := fields[len(fields)-1]
+	if ports, proto, isPorts := parsePortList(last); isPorts {
+		side.ports, side.proto = ports, proto
+		fields = fields[:len(fields)-1]
+	} else if m := ufwProtocol.FindStringSubmatch(last); m != nil {
+		side.proto = m[1]
+		fields[len(fields)-1] = strings.TrimSuffix(last, m[0])
+	}
+	switch {
+	case len(fields) == 0 || (len(fields) == 1 && strings.EqualFold(fields[0], "Anywhere")):
+		return side, true
+	case len(fields) > 1:
+		return side, false
+	}
+	if _, err := toIPNet(fields[0]); err != nil {
+		return side, false
+	}
+	side.addr = fields[0]
+	side.v6 = side.v6 || addrFamily(side.addr) == familyIPv6
+	return side, true
+}
+
+// parsePortList reads a comma-separated list of ports and "from:to"
+// ranges, optionally followed by "/proto" ("80,443/tcp", "6000:6063/tcp"),
+// reporting ok=false for anything that doesn't fit that shape at all (an
+// address, most commonly).
+func parsePortList(s string) (ports []portRange, proto string, ok bool) {
+	numeric, proto, _ := strings.Cut(s, "/")
 	for _, p := range strings.Split(numeric, ",") {
-		n, err := strconv.Atoi(p)
+		from, to, err := parseIPTablesPortSpec(p)
 		if err != nil {
 			return nil, "", false
 		}
-		ports = append(ports, n)
+		ports = append(ports, portRange{from, to})
 	}
 	return ports, proto, true
 }
@@ -214,6 +239,9 @@ func UFWAddRuleCommand(spec NewRuleSpec) (string, error) {
 	if err := spec.Validate(); err != nil {
 		return "", err
 	}
+	if spec.PortFrom != spec.PortTo && spec.Protocol == "" {
+		return "", fmt.Errorf("ufw: a port range requires an explicit protocol (tcp or udp)")
+	}
 	var b strings.Builder
 	b.WriteString("ufw ")
 	b.WriteString(ufwActionWord(spec.Action))
@@ -236,7 +264,7 @@ func UFWAddRuleCommand(spec NewRuleSpec) (string, error) {
 	}
 	fmt.Fprintf(&b, " to %s", to)
 	if !spec.HasAnyPort() {
-		fmt.Fprintf(&b, " port %s", portRangeArg(spec.PortFrom, spec.PortTo, "-"))
+		fmt.Fprintf(&b, " port %s", portRangeArg(spec.PortFrom, spec.PortTo, ":"))
 	}
 	if spec.Protocol != "" {
 		fmt.Fprintf(&b, " proto %s", spec.Protocol)

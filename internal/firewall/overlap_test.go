@@ -100,3 +100,33 @@ func TestCidrCovers(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnotateShadowsNeverTrustsAPartlyUnderstoodRule(t *testing.T) {
+	for _, first := range []Rule{
+		{Action: ActionAllow, Partial: true},
+		{Action: ActionLog},
+		{Action: ActionOther},
+		{Action: ActionAllow, State: "new"},
+		{Action: ActionAllow, Family: "ip"},
+	} {
+		first.Order = 1
+		out := AnnotateShadows([]Rule{first, {Order: 2, Action: ActionDeny}})
+		if out[1].ShadowedByOrder != 0 {
+			t.Errorf("%+v doesn't decide everything, but shadows the rule after it", first)
+		}
+	}
+}
+
+func TestRelateInterfaceWildcard(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want match
+	}{
+		{"eth+", "eth0", matchAlways}, {"eth*", "eth0", matchAlways}, {"eth+", "wlan0", matchNever},
+		{"eth0", "", matchMaybe}, {"", "", matchAlways}, {"eth0", "eth0", matchAlways},
+	} {
+		if got := relateInterface(c.a, c.b); got != c.want {
+			t.Errorf("relateInterface(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

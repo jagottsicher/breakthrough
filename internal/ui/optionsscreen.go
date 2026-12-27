@@ -380,7 +380,9 @@ func (r *Root) renderOptionsButtons() {
 		r.options.ResetCategoryBtn.SetLabel("Reset category")
 	}
 	for _, b := range r.visibleOptionsButtons() {
-		r.options.Buttons.AddItem(b, 0, 1, false)
+		// By label length: equal shares cut the long ones off on an
+		// 80-column terminal while the short ones had room to spare.
+		r.options.Buttons.AddItem(b, 0, tview.TaggedStringWidth(b.GetLabel()), false)
 	}
 }
 
@@ -826,7 +828,7 @@ func (r *Root) renderOptionValue(opt optionSpec, value string) string {
 			}
 		}
 	}
-	return value
+	return tview.Escape(value)
 }
 
 // optionDefaultHint is what the table shows beside a value: nothing at
@@ -880,7 +882,7 @@ func (r *Root) optionDefaultHint(opt optionSpec) string {
 			// where it's meant to sit). showOptionInfo's own "?"
 			// popup has room for the rest; this is just the heads-up
 			// that something needs it.
-			return "model list fetch failed: " + truncateRunes(err.Error(), 40)
+			return "model list fetch failed: " + tview.Escape(truncateRunes(err.Error(), 40))
 		}
 		// A fetch that returned no error but also no models is just as
 		// silent otherwise: the provider's own response parsed fine
@@ -1153,7 +1155,7 @@ func (r *Root) openOptionsInputCompletionPicker(matches []string) {
 	r.picker.Clear()
 	for _, m := range matches {
 		match := m
-		r.picker.AddItem(completionBasename(match), "", 0, func() {
+		r.picker.AddItem(tview.Escape(completionBasename(match)), "", 0, func() {
 			r.hideOverlay()
 			r.options.Input.SetText(match)
 		})
@@ -1194,11 +1196,11 @@ func (r *Root) showOptionInfo(opt optionSpec) {
 		// doc comment on secretAction) — "Config key"/"Default" would
 		// both be misleading here, so this just shows where the live
 		// value currently comes from.
-		fmt.Fprintf(&b, "\n\n[::d]Currently:[::-] %s", opt.value(r))
+		fmt.Fprintf(&b, "\n\n[::d]Currently:[::-] %s", tview.Escape(opt.value(r)))
 	} else {
 		fmt.Fprintf(&b, "\n\n[::d]Config key:[::-] %s", opt.key)
 		fmt.Fprintf(&b, "\n[::d]Default:[::-] %s", doc.Default)
-		fmt.Fprintf(&b, "\n[::d]Currently:[::-] %s (%s)", opt.value(r), r.settingOriginLabel(opt.key))
+		fmt.Fprintf(&b, "\n[::d]Currently:[::-] %s (%s)", tview.Escape(opt.value(r)), r.settingOriginLabel(opt.key))
 	}
 	// The Default column's own hint truncates a model-list fetch
 	// failure (see optionDefaultHint) — the full error belongs here
@@ -1206,7 +1208,7 @@ func (r *Root) showOptionInfo(opt optionSpec) {
 	// a long explanation.
 	if isConsigliereModelOrEffortKey(opt.key) {
 		if err, ok := r.consigliere.ModelFetchErr[r.settings.ConsigliereProvider]; ok {
-			fmt.Fprintf(&b, "\n\n[::d]Model list fetch failed:[::-] %s", err.Error())
+			fmt.Fprintf(&b, "\n\n[::d]Model list fetch failed:[::-] %s", tview.Escape(err.Error()))
 		}
 	}
 	b.WriteString("\n\n[::d]Escape or a click outside closes this.[::-]")

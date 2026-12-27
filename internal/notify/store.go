@@ -35,6 +35,10 @@ type Store struct {
 	// means an ordinary in-memory-only Store, the same as before this
 	// existed; only NewWithPersistence ever sets it.
 	persistPath string
+
+	// saveMu serializes save, taken before mu and never the other way
+	// round, so the last write to disk is always the newest state.
+	saveMu sync.Mutex
 }
 
 // New returns an empty Store, ready for immediate use — never persisted

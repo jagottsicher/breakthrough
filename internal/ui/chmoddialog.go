@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -502,7 +503,7 @@ func (r *Root) renderChmodDialog() {
 // the screen.
 func chmodTargetsSummary(targets []string) string {
 	if len(targets) == 1 {
-		return targets[0]
+		return tview.Escape(targets[0])
 	}
 	return fmt.Sprintf("%d items selected", len(targets))
 }
@@ -995,8 +996,10 @@ func (r *Root) openChmod() {
 		if entry, err := remote.Stat(targets[0]); err == nil {
 			mode = entry.Mode.Perm()
 		}
-	} else if info, err := fsops.Stat(targets[0]); err == nil {
-		mode = info.Mode.Perm()
+	} else if fi, err := os.Stat(targets[0]); err == nil {
+		// Stat, not Lstat: chmod follows a symlink, so the value shown has
+		// to be the target's, never the link's own meaningless 0777.
+		mode = fi.Mode().Perm()
 	}
 
 	r.chmodTargets = targets
@@ -1133,20 +1136,26 @@ func (r *Root) applyChmodToTarget(target string) error {
 		return r.applyChmodToTargetRemote(remote, target)
 	}
 
-	info, err := fsops.Stat(target)
+	// Resolved up front, since the recursive variants below never descend
+	// into a symlink, not even the one they are given.
+	target, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return err
+	}
+	fi, err := os.Stat(target)
 	if err != nil {
 		return err
 	}
 
-	if isDirish(info) && r.stagedChmodRecursiveDirs {
+	if fi.IsDir() && r.stagedChmodRecursiveDirs {
 		if err := fsops.ChmodDirsRecursive(target, r.stagedChmodMode); err != nil {
 			return err
 		}
-	} else if err := fsops.Chmod(target, r.stagedChmodMode); err != nil {
+	} else if err := fsops.Chmod(target, fsops.KeepSpecialBits(r.stagedChmodMode, fi.Mode())); err != nil {
 		return err
 	}
 
-	if isDirish(info) && r.stagedChmodFilesEnabled {
+	if fi.IsDir() && r.stagedChmodFilesEnabled {
 		if err := fsops.ChmodFilesRecursive(target, r.stagedChmodFilesMode); err != nil {
 			return err
 		}
@@ -1169,7 +1178,7 @@ func (r *Root) applyChmodToTargetRemote(remote remotefs.Client, target string) e
 		if err := chmodDirsRecursiveRemote(remote, target, r.stagedChmodMode); err != nil {
 			return err
 		}
-	} else if err := remote.Chmod(target, r.stagedChmodMode); err != nil {
+	} else if err := remote.Chmod(target, fsops.KeepSpecialBits(r.stagedChmodMode, entry.Mode)); err != nil {
 		return err
 	}
 

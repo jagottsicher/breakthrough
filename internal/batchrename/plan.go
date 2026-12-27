@@ -89,12 +89,14 @@ func Ordered(paths []string, rules Rules) []string {
 // A path whose name doesn't change at all under Rules is left out of
 // both Changes and Problems — the same "only report what's actually
 // happening" convention replace.Preview already follows for content
-// changes. Three things turn a path into a Problem instead of a
+// changes. Four things turn a path into a Problem instead of a
 // Change:
 //
 //   - Rename itself fails (only possible with an invalid Regex).
 //   - The computed name is empty (e.g. Trim removed everything and
 //     there's no extension left either) — not a valid filename.
+//   - The computed name would leave the directory: it contains a path
+//     separator (a "/" in Replace or in a date format), or is "." or "..".
 //   - The computed path collides — with another file in this same
 //     batch that would land on the identical name, or with something
 //     already sitting on disk under that name that is *not* itself
@@ -139,6 +141,9 @@ func Plan(paths []string, rules Rules) PlanResult {
 			continue
 		case newName == "":
 			result.Problems = append(result.Problems, Problem{Path: p, Reason: "would produce an empty filename"})
+			continue
+		case newName == "." || newName == ".." || strings.ContainsRune(newName, os.PathSeparator):
+			result.Problems = append(result.Problems, Problem{Path: p, Reason: fmt.Sprintf("%q is not a valid filename", newName)})
 			continue
 		case newName == name:
 			continue // unchanged — nothing to preview or apply
