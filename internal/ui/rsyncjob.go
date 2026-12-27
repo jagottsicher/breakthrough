@@ -122,10 +122,11 @@ func killWholeGroupOnCancel(cmd *exec.Cmd) {
 }
 
 // withoutJobControl goes in front of a command run by an interactive shell
-// on a pty. zsh normally just becomes the command, but with an EXIT trap
-// in .zshrc it stays around and moves rsync into a process group of its
-// own, where killWholeGroupOnCancel can't reach it. Silent and harmless in
-// a shell that doesn't know the option.
+// in the background. zsh normally just becomes the command, but with an EXIT
+// trap in .zshrc it stays around and moves rsync into a process group of its
+// own, where killWholeGroupOnCancel can't reach it; the bash 3.2 macOS ships
+// does the same to every pipeline. Silent and harmless in a shell that
+// doesn't know the option.
 const withoutJobControl = "set +m 2>/dev/null; "
 
 // queuedRsync is one backgrounded rsync request startRsyncBackground had

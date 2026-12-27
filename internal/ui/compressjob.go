@@ -174,7 +174,7 @@ func (r *Root) reallyStartCompressJob(req compressRequest) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(req.command)...)
+	cmd := exec.CommandContext(ctx, userShell(), fullScreenShellArgs(withoutJobControl+req.command)...)
 	// See this file's own package doc comment for why this is needed at
 	// all — a real, reported bug, not a defensive guess.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

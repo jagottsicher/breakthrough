@@ -726,21 +726,36 @@ func TestStopQuestionNeverHitsTheNextJob(t *testing.T) {
 	}
 }
 
+// The second shell has job control on, as macOS' own bash 3.2 does even
+// without a terminal: every pipeline then gets a process group of its own,
+// out of reach of the kill.
 func TestCancelKillsEverythingTheJobStarted(t *testing.T) {
-	t.Setenv("SHELL", "/bin/sh")
-	r, dir, _ := newTestRootWithFile(t)
-	runApp(t, r)
-	marker := filepath.Join(dir, "still-running")
+	jobControl := filepath.Join(t.TempDir(), "bash-m")
+	writeTestFile(t, jobControl, "#!/bin/sh\nexec bash -i -c \"set -m; $3\"\n")
+	if err := os.Chmod(jobControl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, shell := range map[string]string{"sh": "/bin/sh", "job control": jobControl} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SHELL", shell)
+			r, dir, _ := newTestRootWithFile(t)
+			runApp(t, r)
+			started, finished := filepath.Join(dir, "started"), filepath.Join(dir, "finished")
 
-	onUI(r, func() {
-		r.startCompressJob(compressRequest{command: "(sleep 1; touch " + shellQuoteArg(marker) + ") | cat", workDir: dir})
-	})
-	time.Sleep(300 * time.Millisecond)
-	onUI(r, r.cancelCompressJob)
-	waitUI(t, r, "the job to end", func() bool { return r.compress.Job == nil })
-	time.Sleep(1200 * time.Millisecond)
+			onUI(r, func() {
+				r.startCompressJob(compressRequest{
+					command: "(touch " + shellQuoteArg(started) + "; sleep 2; touch " + shellQuoteArg(finished) + ") | cat",
+					workDir: dir,
+				})
+			})
+			waitUI(t, r, "the job to start", func() bool { _, err := os.Stat(started); return err == nil })
+			onUI(r, r.cancelCompressJob)
+			waitUI(t, r, "the job to end", func() bool { return r.compress.Job == nil })
+			time.Sleep(2200 * time.Millisecond)
 
-	wantGone(t, marker)
+			wantGone(t, finished)
+		})
+	}
 }
 
 // TestCancelStopsRsyncInEveryShell: zsh with an EXIT trap, for one, gives a

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,9 @@ type guardFixture struct {
 
 func newGuardFixture(t *testing.T, timeout time.Duration, rules ...string) *guardFixture {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("ufw, iptables, and the guard's own setsid only exist on Linux")
+	}
 	dir := t.TempDir()
 	rulesFile := filepath.Join(dir, "rules")
 	writeFile(t, rulesFile, strings.Join(append(rules, ""), "\n"), 0o600)

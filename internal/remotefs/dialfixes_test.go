@@ -55,7 +55,14 @@ func startCountingTestAgent(t *testing.T, keys ...ed25519.PrivateKey) (socket st
 			t.Fatal(err)
 		}
 	}
-	socket = filepath.Join(t.TempDir(), "agent.sock")
+	// Not t.TempDir(): macOS allows a socket path of 103 bytes at most, and
+	// its temporary directory plus a long test name exceeds that.
+	dir, err := os.MkdirTemp("", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket = filepath.Join(dir, "agent.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

@@ -853,8 +853,8 @@
     },
     {
       "path": "internal/firewall/guard_test.go",
-      "size": 8696,
-      "sha256": "8b6045b4639ee58822b99101fa4dbb520a298f84d35e590809aab19296a4e942"
+      "size": 8814,
+      "sha256": "1db99daa2ed501ca9d8eb40cc985e2aa4c9b77b549e965a6441fcdfde4934b72"
     },
     {
       "path": "internal/firewall/iptables.go",
@@ -1708,8 +1708,8 @@
     },
     {
       "path": "internal/remotefs/dialfixes_test.go",
-      "size": 12194,
-      "sha256": "b8369b1f154b902bab1d4858d1704a9d0dea53a069d662b45a3c41db93d2820d"
+      "size": 12443,
+      "sha256": "79a94d27aff69abc8f2ab87d5ee811a71e86cb417acc76d7cd4c3b3fbff0793c"
     },
     {
       "path": "internal/remotefs/doc.go",
@@ -2253,8 +2253,8 @@
     },
     {
       "path": "internal/ui/compressjob.go",
-      "size": 17380,
-      "sha256": "7f958acb87d272d6eb200913e819c59c424d33dea56d3d4c6966df9162106b94"
+      "size": 17398,
+      "sha256": "ce1fb4d1c7c09c180f9103b56b9ed93775e71cbfec7ec1794303c966c7021f98"
     },
     {
       "path": "internal/ui/compressjob_test.go",
@@ -2368,8 +2368,8 @@
     },
     {
       "path": "internal/ui/destructiveflows_test.go",
-      "size": 32835,
-      "sha256": "68f32ecddfe4d3c28b7d2df2861aef95a5d543a0fab9bad14209dbc5905461fb"
+      "size": 33523,
+      "sha256": "ddd27ade2395104e25bf0d02ceaabdced8a2789990fba0874b0ccc4d94b52884"
     },
     {
       "path": "internal/ui/detailsiconbox.go",
@@ -3083,8 +3083,8 @@
     },
     {
       "path": "internal/ui/rsyncjob.go",
-      "size": 21847,
-      "sha256": "2dcbbe27c940383709bf46c067f671ca40c1c6ebd25b6bd2b7a3e83db791932a"
+      "size": 21917,
+      "sha256": "346453d7180207bbf9e8ec8d2e5d871bf87352ab173a2426288ee8ff89c16515"
     },
     {
       "path": "internal/ui/rsyncjob_test.go",
@@ -4055,6 +4055,7 @@
         "os/exec",
         "path/filepath",
         "regexp",
+        "runtime",
         "slices",
         "strconv",
         "strings",
@@ -13777,42 +13778,42 @@
       "file": "internal/firewall/guard_test.go",
       "name": "fakeUFW",
       "kind": "const",
-      "line": 16
+      "line": 17
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "fakeIPTables",
       "kind": "const",
-      "line": 43
+      "line": 44
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "guardFixture",
       "kind": "type",
-      "line": 55
+      "line": 56
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "newGuardFixture",
       "kind": "function",
-      "line": 61
+      "line": 62
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "writeFile",
       "kind": "function",
-      "line": 100
+      "line": 104
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "waitUntil",
       "kind": "function",
-      "line": 107
+      "line": 111
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
@@ -13820,7 +13821,7 @@
       "name": "apply",
       "kind": "method",
       "receiver": "*guardFixture",
-      "line": 116
+      "line": 120
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
@@ -13828,7 +13829,7 @@
       "name": "wait",
       "kind": "method",
       "receiver": "*guardFixture",
-      "line": 127
+      "line": 131
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
@@ -13836,84 +13837,84 @@
       "name": "wantRules",
       "kind": "method",
       "receiver": "*guardFixture",
-      "line": 138
+      "line": 142
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "denySSH",
       "kind": "var",
-      "line": 149
+      "line": 153
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardRevertRestoresTheRuleUFWReplaced",
       "kind": "function",
-      "line": 154
+      "line": 158
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardRevertDeletesAnAddedUFWRule",
       "kind": "function",
-      "line": 163
+      "line": 167
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardLeavesAnAlreadyExistingRuleAlone",
       "kind": "function",
-      "line": 172
+      "line": 176
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardRevertDeletesAnAddedIPTablesRule",
       "kind": "function",
-      "line": 189
+      "line": 193
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardKeepCancelsTheRevert",
       "kind": "function",
-      "line": 199
+      "line": 203
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardRevertsAfterEverythingElseIsGone",
       "kind": "function",
-      "line": 214
+      "line": 218
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardKeepsNoRevertForARuleThatFailed",
       "kind": "function",
-      "line": 224
+      "line": 228
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardRefusesWithoutARunningRevert",
       "kind": "function",
-      "line": 235
+      "line": 239
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardCommandQuotesNothing",
       "kind": "function",
-      "line": 247
+      "line": 251
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
       "file": "internal/firewall/guard_test.go",
       "name": "TestGuardPrefersSystemd",
       "kind": "function",
-      "line": 267
+      "line": 271
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/firewall",
@@ -24606,98 +24607,98 @@
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "testDialOptions",
       "kind": "function",
-      "line": 81
+      "line": 88
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialTriesEveryKeyNotJustTheFirst",
       "kind": "function",
-      "line": 91
+      "line": 98
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialClosesItsAgentConnection",
       "kind": "function",
-      "line": 125
+      "line": 132
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialReconnectsToAHostRecordedWithAnRSAKey",
       "kind": "function",
-      "line": 148
+      "line": 155
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "startMuteServer",
       "kind": "function",
-      "line": 172
+      "line": 179
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialTimesOutAgainstAServerThatNeverAnswers",
       "kind": "function",
-      "line": 191
+      "line": 198
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialTimeoutDoesNotRunWhileTheHostKeyPromptIsOpen",
       "kind": "function",
-      "line": 215
+      "line": 222
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestDialStopsWhenCancelledWhileSFTPStarts",
       "kind": "function",
-      "line": 235
+      "line": 242
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestConnectionAddrAndLabelForIPv6",
       "kind": "function",
-      "line": 285
+      "line": 292
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestEditConnectionCanClearIdentifierAndTags",
       "kind": "function",
-      "line": 298
+      "line": 305
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestSavingAConnectionKeepsItsAuthMethod",
       "kind": "function",
-      "line": 316
+      "line": 323
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestLoadHistoryNamesTheBrokenFile",
       "kind": "function",
-      "line": 337
+      "line": 344
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestConcurrentRecordAttemptsLoseNothing",
       "kind": "function",
-      "line": 353
+      "line": 360
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
       "file": "internal/remotefs/dialfixes_test.go",
       "name": "TestFailedFirstAttemptWritesNoHistory",
       "kind": "function",
-      "line": 384
+      "line": 391
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/remotefs",
@@ -40035,63 +40036,63 @@
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestCancelKillsEverythingTheJobStarted",
       "kind": "function",
-      "line": 729
+      "line": 732
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestCancelStopsRsyncInEveryShell",
       "kind": "function",
-      "line": 748
+      "line": 763
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestCancelKeepQueueClosesTheCancelledOperation",
       "kind": "function",
-      "line": 782
+      "line": 797
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestUndertowCanCancelACompressJob",
       "kind": "function",
-      "line": 801
+      "line": 816
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestFinishedCutLeavesANewerClipboardAlone",
       "kind": "function",
-      "line": 816
+      "line": 831
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestPartialFailuresReloadThePanel",
       "kind": "function",
-      "line": 829
+      "line": 844
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestCompressADirectoryIntoItself",
       "kind": "function",
-      "line": 857
+      "line": 872
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestTarPipesRoundTrip",
       "kind": "function",
-      "line": 902
+      "line": 917
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/destructiveflows_test.go",
       "name": "TestExtractQuestionNeverReplacesAnother",
       "kind": "function",
-      "line": 932
+      "line": 947
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62725,21 +62726,21 @@
       "file": "internal/ui/rsyncjob.go",
       "name": "withoutJobControl",
       "kind": "const",
-      "line": 129
+      "line": 130
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsyncjob.go",
       "name": "queuedRsync",
       "kind": "type",
-      "line": 134
+      "line": 135
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsyncjob.go",
       "name": "rsyncProgressLineRegexp",
       "kind": "var",
-      "line": 167
+      "line": 168
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62747,7 +62748,7 @@
       "name": "startRsyncBackground",
       "kind": "method",
       "receiver": "*Root",
-      "line": 173
+      "line": 174
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62755,7 +62756,7 @@
       "name": "reallyStartRsyncBackground",
       "kind": "method",
       "receiver": "*Root",
-      "line": 191
+      "line": 192
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62763,14 +62764,14 @@
       "name": "watchAndWaitRsync",
       "kind": "method",
       "receiver": "*Root",
-      "line": 299
+      "line": 300
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsyncjob.go",
       "name": "stderrTail",
       "kind": "function",
-      "line": 324
+      "line": 325
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62778,7 +62779,7 @@
       "name": "watchRsyncProgress",
       "kind": "method",
       "receiver": "*Root",
-      "line": 348
+      "line": 349
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62786,14 +62787,14 @@
       "name": "animateRsyncProgress",
       "kind": "method",
       "receiver": "*Root",
-      "line": 374
+      "line": 375
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
       "file": "internal/ui/rsyncjob.go",
       "name": "scanLinesOrCR",
       "kind": "function",
-      "line": 399
+      "line": 400
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62801,7 +62802,7 @@
       "name": "finishRsyncJob",
       "kind": "method",
       "receiver": "*Root",
-      "line": 418
+      "line": 419
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62809,7 +62810,7 @@
       "name": "cancelRsyncJob",
       "kind": "method",
       "receiver": "*Root",
-      "line": 469
+      "line": 470
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62817,7 +62818,7 @@
       "name": "cancelRsyncKeepQueue",
       "kind": "method",
       "receiver": "*Root",
-      "line": 489
+      "line": 490
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -62825,7 +62826,7 @@
       "name": "advanceRsyncQueue",
       "kind": "method",
       "receiver": "*Root",
-      "line": 507
+      "line": 508
     },
     {
       "package": "github.com/jagottsicher/breakthrough/internal/ui",
@@ -73893,5 +73894,5 @@
       "line": 120
     }
   ],
-  "merkle_root": "3e31a441b1ec720cd837cd1f6fc35949512497660e4cd38f409babbbcd26fa9d"
+  "merkle_root": "bbce64cca5e7478439afccc431e3abf39c8f2c3fa88c4eb627b11ecde5baab88"
 }
