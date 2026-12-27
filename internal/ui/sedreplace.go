@@ -416,6 +416,9 @@ func (r *Root) runSedPreview() {
 	r.sed.PreviewCurrentPos = ""
 	r.renderSedPreviewStatus()
 	r.sed.PreviewTable.Clear()
+	// Nearly the whole screen: judging a change needs to see the line.
+	_, _, screenWidth, screenHeight := r.GetRect()
+	r.sed.PreviewLayout.SetRect(r.clampToScreen(2, 1, screenWidth-4, screenHeight-4))
 	r.showOverlay(sedPreviewPage, r.sed.PreviewLayout)
 
 	// Both wrapped in safeGo (see its own doc comment): a panic in

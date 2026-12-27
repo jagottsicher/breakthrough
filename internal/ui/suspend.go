@@ -1,6 +1,13 @@
 package ui
 
-import "sync/atomic"
+import (
+	"os"
+	"os/signal"
+	"sync/atomic"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
 
 // suspendDepth counts how many of Root's own suspend calls are
 // currently in flight — see SuspendedForExternalProcess's own doc
@@ -42,5 +49,27 @@ func SuspendedForExternalProcess() bool {
 func (r *Root) suspend(fn func()) {
 	suspendDepth.Add(1)
 	defer suspendDepth.Add(-1)
-	r.app.Suspend(fn)
+	r.app.Suspend(func() {
+		defer reclaimTerminal()
+		fn()
+	})
+}
+
+// reclaimTerminal makes this process the terminal's own foreground one
+// again after a child had it. An interactive shell ("-i", see
+// fullScreenShellArgs) takes the terminal for its own process group and
+// normally gives it back when it ends, but not if its last command replaced
+// it, which bash does for something as simple as "ls". Whatever this
+// process then does with the terminal has the kernel stop it: breakthrough
+// ended up "Stopped" in the background of the shell it was started from.
+func reclaimTerminal() {
+	fd := int(os.Stdin.Fd())
+	own := unix.Getpgrp()
+	if foreground, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP); err != nil || foreground == own {
+		return
+	}
+	// Taking it back from the background is itself what SIGTTOU is for.
+	signal.Ignore(syscall.SIGTTOU)
+	defer signal.Reset(syscall.SIGTTOU)
+	_ = unix.IoctlSetPointerInt(fd, unix.TIOCSPGRP, own)
 }

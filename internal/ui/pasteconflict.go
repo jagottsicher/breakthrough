@@ -973,7 +973,13 @@ func (r *Root) pasteOne(job *pasteJob, src, dst string, force bool, mode fsops.O
 		return
 	}
 	var err error
+	if job.restoreTrashDir != "" {
+		// The directory something was trashed from may be gone by now, and
+		// without it there would be no way to get the item back at all.
+		err = os.MkdirAll(filepath.Dir(dst), 0o755)
+	}
 	switch {
+	case err != nil:
 	case job.cut && job.followSymlinks:
 		// See fsops.MoveFollowingSymlinks' own doc comment for the one
 		// guarantee that matters most here: only the original link

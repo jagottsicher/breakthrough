@@ -2897,6 +2897,9 @@ the Modified column "Deletion time". Both respect the timestamp
 formatting toggle and the column sort, so the same file trashed twice
 from the same place stays distinguishable.
 
+Restoring puts an item back exactly where it was. If the directory it was
+in is gone by now, it is created again.
+
 ### Restoring into a conflict
 
 Restoring something whose original path now has an unrelated file
